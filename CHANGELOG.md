@@ -9,6 +9,14 @@ All notable changes in the AUTOSPHERE upgrade (branch `autosphere-v2`, starting 
 - Still plain HTML, CSS and JavaScript on the bundled `lib/three.bundle.js`. No new runtime dependency, no CDN, no network access.
 - Rendering is still on demand; nothing animates in a permanent loop.
 
+## Phase 9 — More camera control, four figures on every car
+
+- **Camera angles:** three new presets (7 Rear 3/4, 8 Low, 9 High), so keys `1`–`9` select nine angles. The angle bar shows the key on each button on wide screens and scrolls (with an edge fade) on phones.
+- **Orbit:** `[` / `]` swing the camera 90° left / right and `0` swings it 180° to the other side, keeping distance and height. Also available as buttons in the angle bar and in the Studio tab. With reduced motion the move is instant.
+- **Lens:** a field-of-view slider (20°–60°, default 32°) that dollies the camera so the car keeps its size in frame; presets re-frame correctly. **Auto-rotate speed** slider. Both are saved (`showroom.fov`, `showroom.spin`).
+- **Four figures everywhere:** the viewer header always shows Power, Torque, 0–100 km/h (0–60 mph when that is what was published) and Top speed. Unpublished figures show a dash (tooltip and screen-reader text: "Not officially published", or "Not applicable" for design studies); records that are not factory figures show a basis caption. Design studies now also get the four tiles in the Model tab, and every catalogue card has a spec line ("Specs not published" where there is none).
+- No figures were added or estimated. 33 of the 178 real vehicles have all four published figures, 84 have some and 61 have none; the dashes are real gaps in the published data (mostly race cars, concepts and unidentified variants).
+
 ## Phase 8 — QA, fixes, documentation
 
 - **Fixed:** the Studio and Model panels could scroll sideways on narrow screens (360 px and, slightly, 768 px). The environment header's arrows and the "Reset" link were clipped. The panel's grid column now shrinks to the panel and headers wrap instead of overflowing.

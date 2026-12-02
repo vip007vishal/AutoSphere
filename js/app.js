@@ -79,6 +79,8 @@
     exposure: store.get('exposure', 1),
     floor: store.get('floor', true),
     autoRotate: store.get('autoRotate', true),
+    fov: store.get('fov', 32),
+    spin: store.get('spin', 1.4),
     wire: false,
     flipped: false,
     view: 'three',
@@ -1725,6 +1727,9 @@
       host.replaceChildren(...out); return;
     }
     if (s.basis === 'fictional') {
+      const perf0 = mk('div', 'spec-perf');
+      perfFour(s).forEach(([k]) => { const t = mk('div', 'perf-tile is-missing'); t.append(mk('span', 'perf-label', k), valNode(null, NA)); perf0.appendChild(t); });
+      out.push(perf0);
       out.push(mk('p', 'spec-note', BASIS.fictional[1] + (s.note ? ' ' + s.note : '')));
       host.replaceChildren(...out); return;
     }
@@ -1802,17 +1807,43 @@
     host.replaceChildren(...out);
   }
 
+  // The four headline figures, in a fixed order, for every vehicle. A figure the manufacturer has not published is
+  // shown as a dash (with the reason as its tooltip / screen-reader text) - never estimated.
+  function perfFour(s) {
+    const real = !!s && s.basis !== 'fictional';
+    const acc = real ? accelVal(s) : null;
+    return [
+      ['Power', real ? powerVal(s) : null],
+      ['Torque', real ? torqueVal(s) : null],
+      [acc ? acc.label : (units === 'imperial' ? '0–60 mph' : '0–100 km/h'), acc],
+      ['Top speed', real ? topVal(s) : null]
+    ];
+  }
   function renderHudSpecs() {
     const dl = $('#hud-specs');
     if (!dl) return;
-    const items = specBrief(specOf(state.entry), 4);
-    dl.hidden = !items.length;
-    dl.replaceChildren(...items.map(([k, , o]) => {
+    const s = specOf(state.entry);
+    const why = s && s.basis === 'fictional' ? NA : NP;
+    dl.hidden = !state.entry;
+    dl.classList.toggle('nodata', !perfFour(s).some(([, o]) => o));
+    dl.replaceChildren(...perfFour(s).map(([k, o]) => {
       const d = mk('div');
-      const dd = mk('dd'); dd.appendChild(valNode(o));
+      const dd = mk('dd');
+      if (o) dd.appendChild(valNode(o));
+      else {
+        const n = mk('span', 'sv none'); n.title = why;
+        n.append(mk('b', null, '—'), mk('span', 'vh', why));
+        dd.appendChild(n);
+      }
       d.append(mk('dt', null, k), dd);
       return d;
     }));
+    const note = $('#hud-basis');
+    if (note) {
+      const b = s && s.basis && s.basis !== 'official' && BASIS[s.basis];
+      note.hidden = !b;
+      if (b) { note.textContent = b[0]; note.title = b[1]; }
+    }
   }
 
   function setUnits(u, announce = true) {
@@ -1944,6 +1975,9 @@
       case 'front': return { pos: at(0, rad(6), d * 0.92), target: tgt };
       case 'rear':  return { pos: at(Math.PI, rad(6), d * 0.92), target: tgt };
       case 'side':  return { pos: at(Math.PI / 2, rad(3), d * 0.98), target: tgt };
+      case 'rear34': return { pos: at(rad(142), rad(13), d), target: tgt };                                  // the 3/4 view from behind
+      case 'low':   return { pos: at(rad(24), rad(1.5), d * 0.9), target: new THREE.Vector3(0, s.y * 0.32, 0) };   // low, wide-stance hero angle
+      case 'aerial': return { pos: at(rad(45), rad(40), d * 1.02), target: new THREE.Vector3(0, s.y * 0.25, 0) };  // high 3/4 looking down
       case 'top':   return { pos: at(0, rad(84), d), target: new THREE.Vector3(0, 0, 0) };
       case 'wheel': {
         const t = new THREE.Vector3(s.x * 0.42, Math.min(0.42 * k, s.y * 0.3), L * 0.31);
@@ -1983,7 +2017,8 @@
     // Interpolate in spherical coordinates so front -> rear swings around the car instead of through it.
     _sa.setFromVector3(tween.fromOff);
     _sb.setFromVector3(tween.toOff);
-    let dTheta = ((_sb.theta - _sa.theta + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    let dTheta = tween.spin != null ? tween.spin
+      : ((_sb.theta - _sa.theta + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
     _sv.set(
       _sa.radius + (_sb.radius - _sa.radius) * k,
       _sa.phi + (_sb.phi - _sa.phi) * k,
@@ -1991,6 +2026,52 @@
     );
     camera.position.setFromSpherical(_sv).add(controls.target);
     if (t >= 1) tween = null;
+  }
+
+  // Swing the camera round the car by a fixed angle (+ = to the right, - = to the left), keeping distance and height.
+  const UP = new THREE.Vector3(0, 1, 0);
+  function orbit(deg, animate = true) {
+    if (!state.pivot) return;
+    const from = camera.position.clone().sub(controls.target);
+    const to = from.clone().applyAxisAngle(UP, rad(deg));
+    state.view = null;
+    document.querySelectorAll('#views button[data-view]').forEach(b => b.classList.remove('active'));
+    if (!animate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      tween = null;
+      camera.position.copy(controls.target).add(to);
+      controls.update(); invalidate();
+      return;
+    }
+    tween = { t0: performance.now(), ms: Math.abs(deg) > 120 ? 1100 : 700, fromTarget: controls.target.clone(), toTarget: controls.target.clone(), fromOff: from, toOff: to, spin: rad(deg) };
+    invalidate();
+  }
+
+  // Lens: changing the field of view dollies the camera so the car keeps the same size in frame.
+  const FOV_MIN = 20, FOV_MAX = 60, FOV_DEFAULT = 32;
+  function setFov(v, { persist = true } = {}) {
+    v = clamp(Math.round(+v) || FOV_DEFAULT, FOV_MIN, FOV_MAX);
+    if (v !== camera.fov) {
+      const k = Math.tan(rad(camera.fov) / 2) / Math.tan(rad(v) / 2);
+      const off = camera.position.clone().sub(controls.target).multiplyScalar(k);
+      camera.position.copy(controls.target).add(off);
+      camera.fov = v;
+      camera.updateProjectionMatrix();
+      if (tween) { const keep = state.view; tween = null; if (keep) setView(keep, false); }
+    }
+    state.fov = v;
+    if (persist) store.set('fov', v);
+    updateLimits();
+    controls.update();
+    const out = $('#fov-out'); if (out) out.textContent = v + '°';
+    const inp = $('#fov'); if (inp && +inp.value !== v) inp.value = v;
+    invalidate();
+  }
+  function setSpin(v, { persist = true } = {}) {
+    v = clamp(Math.round((+v || 1.4) * 10) / 10, 0.3, 4);
+    state.spin = v; controls.autoRotateSpeed = v;
+    if (persist) store.set('spin', v);
+    const out = $('#spin-out'); if (out) out.textContent = v.toFixed(1);
+    const inp = $('#spin'); if (inp && +inp.value !== v) inp.value = v;
   }
 
   controls.addEventListener('start', () => {
@@ -2523,6 +2604,16 @@
   $('#views').addEventListener('click', e => { const b = e.target.closest('button[data-view]'); if (b) setView(b.dataset.view); });
   $('#exposure').addEventListener('input', e => setExposure(+e.target.value));
   $('#exposure-reset').addEventListener('click', () => setExposure(1));
+  const viewsBar = $('#views');
+  const syncViewsFade = () => viewsBar.classList.toggle('at-end', viewsBar.scrollLeft + viewsBar.clientWidth >= viewsBar.scrollWidth - 2);
+  viewsBar.addEventListener('scroll', syncViewsFade, { passive: true });
+  addEventListener('resize', syncViewsFade);
+  syncViewsFade();
+  document.querySelectorAll('[data-orbit]').forEach(b => b.addEventListener('click', () => orbit(+b.dataset.orbit)));
+  $('#fov').addEventListener('input', e => setFov(+e.target.value));
+  $('#fov-reset').addEventListener('click', () => setFov(FOV_DEFAULT));
+  $('#spin').addEventListener('input', e => setSpin(+e.target.value));
+  $('#spin-reset').addEventListener('click', () => setSpin(1.4));
   $('#chk-floor').addEventListener('change', e => { state.floor = e.target.checked; store.set('floor', state.floor); applyFloorVisibility(); });
   canvas.addEventListener('dblclick', () => setView('three'));
   document.addEventListener('fullscreenchange', () => setTimeout(resize, 60));
@@ -2539,7 +2630,7 @@
       return;
     }
     if (k.startsWith('arrow') && e.target instanceof HTMLInputElement && e.target.type === 'range') return;
-    const views = ['three', 'front', 'rear', 'side', 'top', 'wheel'];
+    const views = ['three', 'front', 'rear', 'side', 'top', 'wheel', 'rear34', 'low', 'aerial'];
     if (k === 'escape') {
       if (!$('#help').hidden) toggleHelp(false);
       else if (document.body.classList.contains('side-open')) document.body.classList.remove('side-open');
@@ -2564,7 +2655,10 @@
       if (document.body.classList.contains('side-collapsed') && !mqMobile.matches) setSidebarCollapsed(false);   // the search lives in the library
       setTimeout(() => searchEl.focus(), 0); e.preventDefault();
     }
-    else if (k >= '1' && k <= '6') setView(views[+k - 1]);
+    else if (k >= '1' && k <= '9') setView(views[+k - 1]);
+    else if (k === '0') orbit(180);
+    else if (k === '[') orbit(-90);
+    else if (k === ']') orbit(90);
     else return;
   });
 
@@ -2734,6 +2828,13 @@
     meta.appendChild(tag);
     info.append(mk, nm, meta);
     const brief = cardSpecs(v);
+    if (!brief.length) {
+      const sl = document.createElement('span'); sl.className = 'card-spec none';
+      const fic = specOf(v) && specOf(v).basis === 'fictional';
+      sl.textContent = fic ? 'Design study' : 'Specs not published';
+      sl.title = fic ? NA : NP;
+      info.appendChild(sl);
+    }
     if (brief.length) {
       const sl = document.createElement('span'); sl.className = 'card-spec';
       sl.textContent = brief.map(x => x[1]).join('  ·  ');
@@ -3112,6 +3213,8 @@
     syncSidebarState();
     $('#btn-rotate').setAttribute('aria-pressed', String(state.autoRotate));
     setExposure(state.exposure);
+    setFov(state.fov, { persist: false });
+    setSpin(state.spin, { persist: false });
     renderList();
     resize();
     setEnv(state.env);
@@ -3133,7 +3236,7 @@
   window.__showroom = {
     THREE, renderer, scene, camera, controls, state, VEHICLES, home,
     load: file => { if (state.mode !== 'viewer') { state.mode = 'viewer'; document.body.classList.replace('mode-home', 'mode-viewer'); resize(); } return loadVehicle(VEHICLES.find(v => v.file === file)); },
-    go, route, setEnv, cycleEnv, setLightRotation, setReflect, renderEnvPreview, envCache, envPreviews, ENVS, setView, setUnits, runSpecCheck, SPECS, specNum, applyPaint, resetPaint, captureThumb, renderThumb, regenOne, thumbStem, thumbsManifest,
+    go, route, perfFour, orbit, setFov, setSpin, setEnv, cycleEnv, setLightRotation, setReflect, renderEnvPreview, envCache, envPreviews, ENVS, setView, setUnits, runSpecCheck, SPECS, specNum, applyPaint, resetPaint, captureThumb, renderThumb, regenOne, thumbStem, thumbsManifest,
     memory: () => ({ ...renderer.info.memory })
   };
   window.__autosphere = window.__showroom;

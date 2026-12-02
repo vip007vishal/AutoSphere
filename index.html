@@ -243,6 +243,7 @@
       <h1 id="hud-name" class="hud-name">Loading…</h1>
       <div id="hud-meta" class="hud-meta"></div>
       <dl id="hud-specs" class="hud-specs" hidden></dl>
+      <p id="hud-basis" class="hud-basis" hidden></p>
       <div class="hud-nav">
         <button id="btn-home-hud" class="btn-ghost btn-sm" type="button" title="Return to catalogue (Esc)"><svg class="ico"><use href="#i-home"/></svg><span>Catalogue</span></button>
         <div class="hud-group">
@@ -323,6 +324,35 @@
             <input id="exposure" type="range" min="0.4" max="2" step="0.05" value="1">
           </div>
 
+          <div class="ctrl-group" id="camera-group">
+            <div class="ctrl-row-head">
+              <h3 class="ctrl-label" id="orbit-heading">Camera orbit</h3>
+              <span class="hint-sm"><kbd>[</kbd> <kbd>]</kbd> <kbd>0</kbd></span>
+            </div>
+            <div class="orbit-row" role="group" aria-labelledby="orbit-heading">
+              <button type="button" class="btn-secondary btn-sm" data-orbit="-90" aria-label="Orbit camera left 90 degrees"><svg class="ico flip-x"><use href="#i-rotate"/></svg>90°</button>
+              <button type="button" class="btn-secondary btn-sm" data-orbit="90" aria-label="Orbit camera right 90 degrees"><svg class="ico"><use href="#i-rotate"/></svg>90°</button>
+              <button type="button" class="btn-secondary btn-sm" data-orbit="180" aria-label="Orbit camera 180 degrees">180°</button>
+            </div>
+            <div class="ctrl-row-head">
+              <label for="fov" class="ctrl-label">Lens (field of view)</label>
+              <div class="ctrl-val-wrap">
+                <output id="fov-out" for="fov">32°</output>
+                <button id="fov-reset" class="btn-link" type="button" title="Reset lens to 32°">Reset</button>
+              </div>
+            </div>
+            <input id="fov" type="range" min="20" max="60" step="1" value="32">
+            <p class="hint-sm">Narrow = telephoto, flatter perspective. Wide = closer and more dramatic. The car keeps its size in frame.</p>
+            <div class="ctrl-row-head">
+              <label for="spin" class="ctrl-label">Auto-rotate speed</label>
+              <div class="ctrl-val-wrap">
+                <output id="spin-out" for="spin">1.4</output>
+                <button id="spin-reset" class="btn-link" type="button" title="Reset speed to 1.4">Reset</button>
+              </div>
+            </div>
+            <input id="spin" type="range" min="0.3" max="4" step="0.1" value="1.4">
+          </div>
+
           <div class="ctrl-group">
             <label class="row check">
               <span class="check-copy">
@@ -398,12 +428,19 @@
 
     <!-- Camera presets -->
     <nav id="views" class="views" aria-label="Camera views">
-      <button type="button" data-view="three" class="active">3/4</button>
-      <button type="button" data-view="front">Front</button>
-      <button type="button" data-view="rear">Rear</button>
-      <button type="button" data-view="side">Side</button>
-      <button type="button" data-view="top">Top</button>
-      <button type="button" data-view="wheel">Wheel</button>
+      <button type="button" data-view="three" class="active" title="Front 3/4 (1)"><kbd class="vk">1</kbd>3/4</button>
+      <button type="button" data-view="front" title="Front (2)"><kbd class="vk">2</kbd>Front</button>
+      <button type="button" data-view="rear" title="Rear (3)"><kbd class="vk">3</kbd>Rear</button>
+      <button type="button" data-view="side" title="Side (4)"><kbd class="vk">4</kbd>Side</button>
+      <button type="button" data-view="top" title="Top (5)"><kbd class="vk">5</kbd>Top</button>
+      <button type="button" data-view="wheel" title="Wheel (6)"><kbd class="vk">6</kbd>Wheel</button>
+      <button type="button" data-view="rear34" title="Rear 3/4 (7)"><kbd class="vk">7</kbd>Rear 3/4</button>
+      <button type="button" data-view="low" title="Low front (8)"><kbd class="vk">8</kbd>Low</button>
+      <button type="button" data-view="aerial" title="High 3/4 (9)"><kbd class="vk">9</kbd>High</button>
+      <span class="views-sep" aria-hidden="true"></span>
+      <button type="button" class="orbit-btn" data-orbit="-90" title="Orbit left 90° ( [ )" aria-label="Orbit camera left 90 degrees"><svg class="ico flip-x"><use href="#i-rotate"/></svg>90°</button>
+      <button type="button" class="orbit-btn" data-orbit="90" title="Orbit right 90° ( ] )" aria-label="Orbit camera right 90 degrees"><svg class="ico"><use href="#i-rotate"/></svg>90°</button>
+      <button type="button" class="orbit-btn" data-orbit="180" title="Orbit to the opposite side, 180° ( 0 )" aria-label="Orbit camera 180 degrees"><kbd class="vk">0</kbd>180°</button>
     </nav>
     <p class="hint">Drag to orbit · Scroll to zoom · Right-drag to pan · <kbd>?</kbd> shortcuts</p>
 
@@ -450,7 +487,9 @@
         </header>
         <ul class="keys">
           <li><span><kbd>←</kbd><kbd>→</kbd></span>Previous / next vehicle</li>
-          <li><span><kbd>1</kbd>–<kbd>6</kbd></span>Camera presets</li>
+          <li><span><kbd>1</kbd>–<kbd>9</kbd></span>Camera angles (3/4, front, rear, side, top, wheel, rear 3/4, low, high)</li>
+          <li><span><kbd>[</kbd> <kbd>]</kbd></span>Orbit camera 90° left / right</li>
+          <li><span><kbd>0</kbd></span>Orbit camera 180° to the other side</li>
           <li><span><kbd>Space</kbd></span>Auto-rotate</li>
           <li><span><kbd>W</kbd></span>Wireframe</li>
           <li><span><kbd>S</kbd></span>Save screenshot</li>

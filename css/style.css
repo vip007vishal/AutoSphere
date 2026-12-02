@@ -1929,11 +1929,24 @@ input[type="range"] {
 
 /* HUD spec strip */
 .hud-specs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 20px;
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: start;
+  gap: 6px 22px;
   margin-top: 12px;
 }
+.hud-specs .sv.none b { font-weight: 400; opacity: 0.45; }
+.hud-specs.nodata { opacity: 0.8; }
+.hud-basis {
+  margin-top: 8px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(241, 242, 240, 0.6);
+}
+body.light-env .hud-basis { color: #858A90; }
+.vh { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .hud-specs > div { display: grid; gap: 1px; }
 .hud-specs dt {
   font-family: var(--font-mono);
@@ -1962,6 +1975,7 @@ body.light-env .hud-specs .sv i { color: #60646A; }
 .fspec .sv i { font-style: normal; font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
 
 /* Card spec line */
+.card-spec.none { color: var(--muted); font-style: normal; opacity: 0.85; }
 .card-spec {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -2047,6 +2061,30 @@ body.light-env .hud-specs .sv i { color: #60646A; }
   color: var(--bg);
   font-weight: 600;
 }
+.views button { display: inline-flex; align-items: center; gap: 6px; }
+.views .vk {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 3px;
+  border: 1px solid var(--border-strong, var(--border));
+  background: transparent;
+  color: var(--muted);
+}
+.views button.active .vk { color: inherit; border-color: currentColor; opacity: 0.75; }
+.views-sep { align-self: stretch; width: 1px; margin: 4px 4px; background: var(--border); flex: none; }
+.views .orbit-btn .ico { width: 14px; height: 14px; }
+.flip-x { transform: scaleX(-1); }
+.views { width: max-content; max-width: calc(100% - 24px); overflow-x: auto; scrollbar-width: none; }
+.views::-webkit-scrollbar { display: none; }
+/* the number hints need ~960px; below that (stage = viewport minus the 312px library) the bar would have to scroll */
+@media (max-width: 1340px) { .views .vk { display: none; } }
+.orbit-row { display: flex; gap: 8px; }
+.orbit-row .btn-secondary { flex: 1; justify-content: center; gap: 6px; }
+.orbit-row .ico { width: 14px; height: 14px; }
+#camera-group { gap: 12px; }
 
 .hint {
   position: absolute;
@@ -2429,6 +2467,10 @@ body.side-collapsed .hud { left: 62px; }
   }
   .views::-webkit-scrollbar { display: none; }
   .views button { padding: 6px 11px; }
+  .views .vk { display: none; }
+  .hud-specs { grid-template-columns: repeat(2, auto); gap: 4px 20px; }
+  /* more angles and orbit buttons are off to the right: fade the edge until the end is reached */
+  .views:not(.at-end) { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 30px), transparent); }
   [data-tip]::after { display: none; }
 }
 
