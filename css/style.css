@@ -1543,7 +1543,8 @@ body.light-env .hud-meta { color: #60646A; }
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
-.panel-section { display: grid; gap: 18px; }
+/* minmax(0, 1fr): the single column may shrink to the panel; without it the filmstrip / spec rows widen it and the panel scrolls sideways */
+.panel-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 
 .ctrl-group {
   display: grid;
@@ -1563,9 +1564,10 @@ body.light-env .hud-meta { color: #60646A; }
 }
 .ctrl-row-head {
   display: flex;
+  flex-wrap: wrap;                    /* narrow panels: the control drops under its label instead of being clipped */
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
 }
 .ctrl-val-wrap {
   display: flex;
@@ -1586,7 +1588,7 @@ input[type="range"] {
 }
 
 /* Environment filmstrip */
-.env-nav { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.env-nav { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; margin-left: auto; }
 .env-name {
   font-size: 12px;
   font-weight: 500;
@@ -1596,6 +1598,7 @@ input[type="range"] {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 150px;
+  min-width: 0;
 }
 .env-nav .icon-btn { width: 26px; height: 26px; }
 .env-nav .icon-btn .ico { width: 14px; height: 14px; }

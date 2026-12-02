@@ -102,7 +102,22 @@
   const canvas = $('#gl');
 
   // alpha: the viewer always paints a background, but thumbnails are captured as transparent cut-outs.
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  // Without WebGL (disabled, blocklisted GPU, headless) the catalogue, search, sort and specifications still
+  // work; only the 3D viewer is unavailable. A do-nothing renderer keeps the shared setup code simple.
+  let GL_OK = true;
+  const renderer = (() => {
+    try { return new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); }
+    catch (err) {
+      GL_OK = false;
+      console.warn('[autosphere] WebGL is unavailable - the 3D viewer is disabled.', err);
+      const noop = () => {};
+      return {
+        shadowMap: {}, capabilities: { getMaxAnisotropy: () => 1 }, info: { memory: { geometries: 0, textures: 0 } },
+        setClearColor: noop, setPixelRatio: noop, setSize: noop, render: noop, dispose: noop,
+        getPixelRatio: () => 1, getSize: v => v.set(0, 0)
+      };
+    }
+  })();
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
@@ -791,6 +806,7 @@
 
   // Applies an environment to the live scene. `persist: false` is used for preview renders.
   function applyEnv(id, { persist = true } = {}) {
+    if (!GL_OK) return;
     if (!ENVS[id]) id = 'studio';
     const e = ENVS[id];
     const prev = state.env;
@@ -2854,6 +2870,11 @@
       n.hidden = !IS_FILE;
       $('#home-notice-text').textContent = 'This page was opened straight from disk, so browsers block reading the models until you link the folder that contains the .glb files. Thumbnails work without it.';
     }
+    if (!GL_OK) {
+      n.hidden = false;
+      $('#home-notice-text').textContent = 'WebGL is unavailable in this browser, so the 3D viewer is switched off. The collection, search, sorting and published specifications all still work.';
+    }
+    $('#home-folder').hidden = !GL_OK;
   }
 
   function showHome() {
@@ -2887,6 +2908,12 @@
     if (!h || h === 'home') return showHome();
     const entry = h === 'free' ? (state.entry || lastViewed()) : VEHICLES.find(v => v.file.replace(/\.glb$/i, '').toLowerCase() === h.toLowerCase());
     if (!entry) return showHome();
+    if (!GL_OK) {                               // no 3D without WebGL: stay on the catalogue and say why
+      showHome();
+      history.replaceState(null, '', location.pathname + location.search + '#home');
+      toast('The 3D viewer needs WebGL, which is unavailable in this browser.');
+      return;
+    }
     showViewer(entry);
   }
 
@@ -3097,7 +3124,7 @@
     state.entry = lastViewed();                   // what "Free roam" opens, and the ring on the home grid
     hideLoader();
     requestAnimationFrame(frame);
-    if (REGEN) { if (!location.hash || location.hash === '#home') location.hash = '#free'; initRegen(); }
+    if (REGEN && GL_OK) { if (!location.hash || location.hash === '#home') location.hash = '#free'; initRegen(); }
     route();                                      // no hash -> home page; #<vehicle> -> straight into the viewer
     if (/[?&]speccheck\b/.test(location.search)) runSpecCheck();
   }
