@@ -1889,14 +1889,46 @@
   const vehicleHash = v => '#' + encodeURIComponent(v.file.replace(/\.glb$/i, ''));
   function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
 
-  const SORTERS = {
-    new: (a, b) => (b.year || 0) - (a.year || 0) || a.make.localeCompare(b.make) || a.name.localeCompare(b.name),
-    old: (a, b) => (a.year || 9999) - (b.year || 9999) || a.make.localeCompare(b.make) || a.name.localeCompare(b.name),
-    az:  (a, b) => a.make.localeCompare(b.make) || a.name.localeCompare(b.name)
-  };
+  // Sorting. Every order is deterministic: ties fall back to make, model, then file name.
+  // Vehicles without the figure being sorted on go last (never treated as zero), in A–Z order.
+  const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+  const byIdentity = (a, b) => collator.compare(a.make, b.make) || collator.compare(a.name, b.name) || collator.compare(a.file, b.file);
+  const SORTS = [
+    { group: 'Collection', items: [
+      { id: 'class', label: 'Collection order' } ] },
+    { group: 'Identity', items: [
+      { id: 'new', label: 'Newest year', key: v => v.year || null, dir: -1 },
+      { id: 'old', label: 'Oldest year', key: v => v.year || null, dir: 1 },
+      { id: 'az', label: 'Make A–Z', cmp: byIdentity },
+      { id: 'make-za', label: 'Make Z–A', cmp: (a, b) => byIdentity(b, a) },
+      { id: 'model-az', label: 'Model A–Z', cmp: (a, b) => collator.compare(a.name, b.name) || byIdentity(a, b) },
+      { id: 'model-za', label: 'Model Z–A', cmp: (a, b) => collator.compare(b.name, a.name) || byIdentity(a, b) } ] },
+    { group: 'Performance', items: [
+      { id: 'power', label: 'Highest power', key: v => specNum.kw(specOf(v)), dir: -1, metric: 'power' },
+      { id: 'power-low', label: 'Lowest power', key: v => specNum.kw(specOf(v)), dir: 1, metric: 'power' },
+      { id: 'torque', label: 'Highest torque', key: v => specNum.nm(specOf(v)), dir: -1, metric: 'torque' },
+      { id: 'top', label: 'Highest top speed', key: v => specNum.top(specOf(v)), dir: -1, metric: 'top' },
+      { id: 'accel', label: 'Fastest 0–100 km/h', key: v => specNum.accel(specOf(v)), dir: 1, metric: 'accel' },
+      { id: 'weight', label: 'Lowest weight', key: v => specNum.weight(specOf(v)), dir: 1, metric: 'weight' },
+      { id: 'cc', label: 'Largest displacement', key: v => specNum.cc(specOf(v)), dir: -1, metric: 'cc' } ] }
+  ];
+  const SORT_BY_ID = Object.fromEntries(SORTS.flatMap(g => g.items.map(i => [i.id, i])));
+  // A sort's figure is missing (or not comparable): design studies have none, by definition.
+  const sortKey = (s, v) => (specOf(v) && specOf(v).basis === 'fictional' && s.metric) ? null : s.key(v);
+  function sortVehicles(list, id) {
+    const s = SORT_BY_ID[id];
+    if (!s || id === 'class') return { ranked: list, missing: [] };
+    if (s.cmp) return { ranked: [...list].sort(s.cmp), missing: [] };
+    const ranked = [], missing = [];
+    for (const v of list) (sortKey(s, v) == null ? missing : ranked).push(v);
+    ranked.sort((a, b) => (sortKey(s, a) - sortKey(s, b)) * s.dir || byIdentity(a, b));
+    missing.sort(byIdentity);
+    return { ranked, missing };
+  }
   function homeVehicles() {
     const list = VEHICLES.filter(v => matches(v, home.filter, home.query));
-    return home.sort === 'class' ? list : list.sort(SORTERS[home.sort]);
+    const { ranked, missing } = sortVehicles(list, home.sort);
+    return [...ranked, ...missing];
   }
 
   function setCardImage(box, url) {
@@ -1910,6 +1942,20 @@
     }
     img.src = url;
     if (img.complete && img.naturalWidth) img.classList.add('loaded');
+  }
+
+  // Card spec line: power · top speed, or — while sorting by a figure — that figure first.
+  function cardSpecs(v) {
+    const s = specOf(v);
+    const brief = specBrief(s, 2);
+    const sort = SORT_BY_ID[home.sort];
+    if (!s || !sort || !sort.metric || sort.metric === 'power' || sort.metric === 'top' || s.basis === 'fictional') return brief;
+    let lead = null;
+    if (sort.metric === 'torque') { const t = torqueVal(s); if (t) lead = ['Torque', valText(t), t]; }
+    if (sort.metric === 'accel' && s.zero_100 != null) { const o = { v: nf(s.zero_100, Math.max(1, decimals(s.zero_100))), u: 's', q: s.zero_100_q || '' }; lead = ['0–100', '0–100 ' + valText(o), o]; }
+    if (sort.metric === 'weight') { const w = massVal(s.weight_kg); if (w) lead = ['Weight', valText(w), w]; }
+    if (sort.metric === 'cc' && s.displacement_cc != null) { const o = { v: nf(s.displacement_cc), u: 'cc' }; lead = ['Displacement', valText(o), o]; }
+    return lead ? [lead, ...brief.slice(0, 1)] : brief;
   }
 
   function cardEl(v) {
@@ -1929,11 +1975,14 @@
     const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = CLASS_BY_ID[v.cls].label;
     meta.appendChild(tag);
     info.append(mk, nm, meta);
-    const brief = specBrief(specOf(v), 2);
+    const brief = cardSpecs(v);
     if (brief.length) {
       const sl = document.createElement('span'); sl.className = 'card-spec';
       sl.textContent = brief.map(x => x[1]).join('  ·  ');
-      if (brief.some(x => x[2].conv)) sl.title = '≈ converted from the published figure';
+      const tips = [];
+      if (brief.some(x => x[2].conv)) tips.push('≈ converted from the published figure');
+      if (specOf(v).basis === 'claimed') { sl.textContent += '  ·  claimed'; tips.push('Manufacturer claim, not independently verified'); }
+      if (tips.length) sl.title = tips.join('. ');
       info.appendChild(sl);
     }
     b.append(box, info, favSpan(favs.has(v.file)));
@@ -1967,8 +2016,16 @@
       }
     } else {
       const title = home.filter === 'fav' ? 'Your favourites' : null;
-      const grid = section(title, items.length);
-      items.forEach(v => grid.appendChild(cardEl(v)));
+      const sort = SORT_BY_ID[home.sort];
+      const { ranked, missing } = sortVehicles(VEHICLES.filter(v => matches(v, home.filter, home.query)), home.sort);
+      if (sort && sort.metric && missing.length) {
+        if (ranked.length) { const grid = section(title || sort.label, ranked.length); ranked.forEach(v => grid.appendChild(cardEl(v))); }
+        const grid = section('No published figure', missing.length, 'unranked');
+        missing.forEach(v => grid.appendChild(cardEl(v)));
+      } else {
+        const grid = section(title, items.length);
+        items.forEach(v => grid.appendChild(cardEl(v)));
+      }
     }
     homeGrid.replaceChildren(frag);
     const hasFilters = home.filter !== 'all' || home.query.trim() !== '' || home.sort !== 'class';
@@ -2105,7 +2162,76 @@
   $('#home-free').addEventListener('click', () => go('#free'));
   $('#hero-studio').addEventListener('click', () => go('#free'));
   $('#hero-go').addEventListener('click', () => $('#home-toolbar').scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  $('#home-sort').addEventListener('change', e => { home.sort = e.target.value; renderHome(); });
+  // ---- sort menu: a grouped listbox popover ------------------------------------
+  const sortBtn = $('#home-sort');
+  const sortMenu = $('#sort-menu');
+  function buildSortMenu() {
+    const frag = document.createDocumentFragment();
+    for (const g of SORTS) {
+      const grp = document.createElement('div'); grp.className = 'sort-group'; grp.setAttribute('role', 'group');
+      const h = document.createElement('div'); h.className = 'sort-group-label'; h.id = 'sortg-' + g.group.toLowerCase(); h.textContent = g.group;
+      grp.setAttribute('aria-labelledby', h.id);
+      grp.appendChild(h);
+      for (const it of g.items) {
+        const o = document.createElement('div');
+        o.className = 'sort-opt'; o.id = 'sort-' + it.id; o.dataset.sort = it.id;
+        o.setAttribute('role', 'option'); o.tabIndex = -1;
+        const l = document.createElement('span'); l.textContent = it.label; o.appendChild(l);
+        if (it.metric) { const n = VEHICLES.filter(v => sortKey(it, v) != null).length; const c = document.createElement('small'); c.textContent = n; c.title = `${n} vehicles have this figure`; o.appendChild(c); }
+        else if (it.hint) { const c = document.createElement('small'); c.textContent = it.hint; o.appendChild(c); }
+        o.addEventListener('click', () => { setSort(it.id); closeSortMenu(true); });
+        grp.appendChild(o);
+      }
+      frag.appendChild(grp);
+    }
+    const reset = document.createElement('button');
+    reset.type = 'button'; reset.className = 'sort-reset'; reset.id = 'sort-reset'; reset.textContent = 'Reset sorting';
+    reset.addEventListener('click', () => { setSort('class'); closeSortMenu(true); });
+    frag.appendChild(reset);
+    sortMenu.replaceChildren(frag);
+  }
+  function syncSortUI() {
+    const s = SORT_BY_ID[home.sort] || SORT_BY_ID.class;
+    $('#sort-current').textContent = s.id === 'class' ? 'Collection' : s.label;
+    sortBtn.classList.toggle('on', s.id !== 'class');
+    sortMenu.querySelectorAll('.sort-opt').forEach(o => o.setAttribute('aria-selected', String(o.dataset.sort === s.id)));
+    const r = $('#sort-reset'); if (r) r.hidden = s.id === 'class';
+  }
+  function setSort(id) {
+    home.sort = SORT_BY_ID[id] ? id : 'class';
+    store.set('sort', home.sort);
+    syncSortUI();
+    renderHome();
+  }
+  const sortOpts = () => [...sortMenu.querySelectorAll('.sort-opt'), ...(($('#sort-reset') && !$('#sort-reset').hidden) ? [$('#sort-reset')] : [])];
+  function openSortMenu() {
+    sortMenu.hidden = false;
+    sortBtn.setAttribute('aria-expanded', 'true');
+    const sel = sortMenu.querySelector('.sort-opt[aria-selected="true"]') || sortOpts()[0];
+    sel.focus({ preventScroll: true });
+    sel.scrollIntoView({ block: 'nearest' });
+  }
+  function closeSortMenu(returnFocus = false) {
+    if (sortMenu.hidden) return;
+    sortMenu.hidden = true;
+    sortBtn.setAttribute('aria-expanded', 'false');
+    if (returnFocus) sortBtn.focus({ preventScroll: true });
+  }
+  sortBtn.addEventListener('click', () => (sortMenu.hidden ? openSortMenu() : closeSortMenu()));
+  sortBtn.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openSortMenu(); } });
+  sortMenu.addEventListener('keydown', e => {
+    const opts = sortOpts();
+    const i = opts.indexOf(document.activeElement);
+    const j = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: opts.length - 1 }[e.key];
+    if (j != null) { e.preventDefault(); opts[Math.max(0, Math.min(opts.length - 1, j))].focus(); return; }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (i >= 0) opts[i].click(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSortMenu(true); return; }
+    if (e.key === 'Tab') closeSortMenu(false);
+  });
+  document.addEventListener('pointerdown', e => { if (!sortMenu.hidden && !e.target.closest('.sortbox')) closeSortMenu(); });
+  buildSortMenu();
+  home.sort = SORT_BY_ID[store.get('sort', 'class')] ? store.get('sort', 'class') : 'class';
+  syncSortUI();
 
   const homeSearch = $('#home-search');
   const homeSearchClear = $('#home-search-clear');
@@ -2113,9 +2239,10 @@
     home.filter = 'all';
     home.query = '';
     home.sort = 'class';
+    store.set('sort', 'class');
+    syncSortUI();
     homeSearch.value = '';
     if (homeSearchClear) homeSearchClear.hidden = true;
-    $('#home-sort').value = 'class';
     buildHomeChips();
     renderHome();
   }

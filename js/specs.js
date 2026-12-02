@@ -211,7 +211,7 @@ window.VEHICLE_SPECS = {
   '2023_hennessey_venom_f5_revolution_coupe.glb': {
     variant: 'Venom F5 Revolution Coupe', status: 'Limited production — 24 units', basis: 'official',
     powertrain: 'ICE', engine: '6.6 L twin-turbocharged "Fury" V8', displacement_cc: 6600, cylinders: 'V8', aspiration: 'Twin-turbocharged', fuel: 'Petrol',
-    power_hp: 1817, power_rpm: 8000, torque_lbft: 1617, torque_rpm: '5,500',
+    power_hp: 1817, power_rpm: 8000, torque_lbft: 1193, torque_rpm: '5,500',
     transmission: '7-speed single-clutch automated manual', gears: 7, drivetrain: 'RWD', production: '24 units', wiki: 'Hennessey Venom F5'
   },
   '2023_mclaren_solus_gt.glb': {

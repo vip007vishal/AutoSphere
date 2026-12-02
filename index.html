@@ -162,15 +162,14 @@
     </nav>
     <div class="toolbar-meta">
       <button id="home-clear-filters" class="btn-link" type="button" hidden>Clear filters</button>
-      <label class="select" title="Sort vehicles">
-        <span class="select-label">Sort</span>
-        <select id="home-sort" aria-label="Sort vehicles">
-          <option value="class">By class</option>
-          <option value="new">Newest first</option>
-          <option value="old">Oldest first</option>
-          <option value="az">Make A–Z</option>
-        </select>
-      </label>
+      <div class="sortbox">
+        <button id="home-sort" class="select sort-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="sort-menu">
+          <span class="select-label">Sort</span>
+          <span id="sort-current" class="sort-current">Collection</span>
+          <svg class="ico"><use href="#i-chev-r"/></svg>
+        </button>
+        <div id="sort-menu" class="sort-menu" role="listbox" aria-label="Sort vehicles" hidden></div>
+      </div>
       <span id="home-count" class="count-label"></span>
     </div>
   </div>
