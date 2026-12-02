@@ -45,16 +45,17 @@
     set(key, value)   { try { localStorage.setItem('showroom.' + key, JSON.stringify(value)); } catch { /* quota / disabled */ } }
   };
 
-  // Colour themes (the palette itself lives in css/style.css; each theme also suggests a matching 3D environment).
-  const THEMES = [
-    { id: 'neon',     label: 'Neon Drift',       sub: 'Pink · violet · cyan', dots: ['#ff2e93', '#8a4dff', '#00d8ff'], env: 'showroom', meta: '#07041a' },
-    { id: 'solar',    label: 'Solar Flare',      sub: 'Crimson · orange · gold', dots: ['#ff2d55', '#ff6a1a', '#ffc21a'], env: 'sunset', meta: '#0c0705' },
-    { id: 'aurora',   label: 'Aurora',           sub: 'Lime · emerald · sky', dots: ['#a6ff4d', '#00e5a8', '#00b4ff'], env: 'showroom', meta: '#031210' },
-    { id: 'crimson',  label: 'Crimson Velocity', sub: 'Red · rose · blush', dots: ['#ff0f3f', '#ff3d6e', '#ff9ab2'], env: 'showroom', meta: '#0a0508' },
-    { id: 'daylight', label: 'Daylight',         sub: 'Light · indigo · pink', dots: ['#6a3df0', '#c23df0', '#ff3d81'], env: 'studio', meta: '#f1eeff' }
-  ];
-  const THEME_BY_ID = Object.fromEntries(THEMES.map(t => [t.id, t]));
-  const savedTheme = THEME_BY_ID[store.get('theme', 'neon')] ? store.get('theme', 'neon') : 'neon';
+  // Appearance themes: Light and Dark (migrate legacy 5-theme values safely).
+  const THEMES = {
+    light: { id: 'light', label: 'Light', meta: '#F5F5F2' },
+    dark:  { id: 'dark',  label: 'Dark',  meta: '#111315' }
+  };
+  function normalizeTheme(raw) {
+    if (raw === 'dark') return 'dark';
+    if (raw === 'light' || raw === 'daylight') return 'light';
+    return raw ? 'dark' : 'light';
+  }
+  const savedTheme = normalizeTheme(store.get('theme', 'light'));
 
   const favs = new Set(store.get('favs', []));            // favourite vehicles (file names)
   let recent = store.get('recent', []);                    // most recently viewed, newest first
@@ -64,11 +65,14 @@
   const BUILTIN_THUMBS = REGEN ? {} : (window.THUMBS || {});
   const runtimeThumbs = REGEN ? {} : store.get('thumbs', {});
 
+  const rawEnv = store.get('env', 'studio');
+  const savedEnv = (rawEnv === 'studio' || rawEnv === 'dark' || rawEnv === 'showroom') ? rawEnv : 'dark';
+
   const state = {
     mode: 'home',               // 'home' | 'viewer'
     entry: null,
     theme: savedTheme,
-    env: store.get('env', THEME_BY_ID[savedTheme].env),
+    env: savedEnv,
     exposure: store.get('exposure', 1),
     floor: store.get('floor', true),
     autoRotate: store.get('autoRotate', true),
@@ -185,52 +189,33 @@
 
   function buildShowroomEnv() {
     const s = new THREE.Scene();
-    s.add(new THREE.Mesh(new THREE.BoxGeometry(34, 12, 34), new THREE.MeshBasicMaterial({ color: 0x07080c, side: THREE.BackSide })));
-    for (const x of [-6, -2, 2, 6]) lightBox(s, [0.7, 0.2, 20], [x, 5.7, 0], 0xffffff, 14);   // overhead strips
-    lightBox(s, [0.3, 3.2, 18], [-16.6, 3, 0], 0xffe3bd, 9);                                // warm left wall
-    lightBox(s, [0.3, 3.2, 18], [16.6, 3, 0], 0xbcd6ff, 9);                                 // cool right wall
-    lightBox(s, [14, 2, 0.3], [0, 3, -16.6], 0xffffff, 3);                                  // soft back wall
+    s.add(new THREE.Mesh(new THREE.BoxGeometry(34, 12, 34), new THREE.MeshBasicMaterial({ color: 0x0c0e11, side: THREE.BackSide })));
+    for (const x of [-6, -2, 2, 6]) lightBox(s, [0.7, 0.2, 20], [x, 5.7, 0], 0xffffff, 13);
+    lightBox(s, [0.3, 3.2, 18], [-16.6, 3, 0], 0xf5efe6, 7);
+    lightBox(s, [0.3, 3.2, 18], [16.6, 3, 0], 0xe1e8f0, 7);
+    lightBox(s, [14, 2, 0.3], [0, 3, -16.6], 0xffffff, 3);
     return s;
   }
 
-  function buildSunsetEnv() {
+  function buildDarkStudioEnv() {
     const s = new THREE.Scene();
-    s.add(new THREE.Mesh(new THREE.SphereGeometry(60, 48, 24), new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false,
-      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec3 vP; void main(){
-        float h = vP.y;
-        vec3 hor = vec3(2.4, 0.95, 0.38), zen = vec3(0.14, 0.2, 0.52), gnd = vec3(0.07, 0.04, 0.05);
-        vec3 c = h > 0.0 ? mix(hor, zen, pow(h, 0.45)) : mix(hor * 0.25, gnd, pow(-h, 0.4));
-        gl_FragColor = vec4(c, 1.0); }`
-    })));
-    const sun = new THREE.Mesh(new THREE.SphereGeometry(5, 24, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd29a).multiplyScalar(60) }));
-    sun.position.set(-34, 9, -34);
-    s.add(sun);
-    return s;
-  }
-
-  function buildNeonEnv() {
-    const s = new THREE.Scene();
-    s.add(new THREE.Mesh(new THREE.BoxGeometry(34, 12, 34), new THREE.MeshBasicMaterial({ color: 0x05030c, side: THREE.BackSide })));
-    lightBox(s, [0.4, 4, 24], [-16.6, 3, 0], 0x2ee6ff, 14);
-    lightBox(s, [0.4, 4, 24], [16.6, 3, 0], 0xff3fd0, 14);
-    lightBox(s, [24, 4, 0.4], [0, 3, -16.6], 0x6a4cff, 8);
-    lightBox(s, [0.6, 0.2, 18], [0, 5.7, 0], 0xffffff, 10);
+    s.add(new THREE.Mesh(new THREE.BoxGeometry(34, 12, 34), new THREE.MeshBasicMaterial({ color: 0x08090b, side: THREE.BackSide })));
+    lightBox(s, [12, 0.25, 18], [0, 5.7, 0], 0xf7f8fa, 10);
+    lightBox(s, [0.3, 2.8, 16], [-16.6, 3, 0], 0xd8dde3, 5);
+    lightBox(s, [0.3, 2.8, 16], [16.6, 3, 0], 0xd8dde3, 5);
     return s;
   }
 
   const ENVS = {
-    studio:   { label: 'Studio',   light: true, stops: ['#f6f8fb', '#d3d9e2', '#a2abb9'], floor: 0xe8ebf0, rough: 0.42, key: [0xffffff, 2.0], rim: [0xdbe7ff, 0.7], env: 1.0, pool: 0xffffff, poolOp: 0,    make: () => new THREE.RoomEnvironment() },
-    showroom: { label: 'Showroom', stops: ['#3a4150', '#171b22', '#07080b'], floor: 0x11141a, rough: 0.30, key: [0xfff1dc, 2.4], rim: [0x9cc2ff, 1.2], env: 1.1, pool: 0xdfe8ff, poolOp: 0.20, make: buildShowroomEnv },
-    sunset:   { label: 'Sunset',   stops: ['#ffc58f', '#c9566c', '#2a1a40'], floor: 0x2d1f30, rough: 0.35, key: [0xffa45c, 3.0], rim: [0x7c8bff, 0.9], env: 1.0, pool: 0xffb27a, poolOp: 0.16, make: buildSunsetEnv },
-    neon:     { label: 'Neon',     stops: ['#2e1760', '#0e0824', '#030109'], floor: 0x09070f, rough: 0.25, key: [0xff6bd6, 1.8], rim: [0x37e6ff, 2.2], env: 1.1, pool: 0x6a5cff, poolOp: 0.30, make: buildNeonEnv }
+    studio:   { label: 'Light Studio', light: true, stops: ['#ECEEEB', '#D8DCD9', '#B9BFBD'], floor: 0xe2e5e3, rough: 0.44, key: [0xffffff, 2.0], rim: [0xe6ecf5, 0.7], env: 1.0,  pool: 0xffffff, poolOp: 0,    make: () => new THREE.RoomEnvironment() },
+    dark:     { label: 'Dark Studio',               stops: ['#2B3036', '#191C1F', '#0D0F11'], floor: 0x15181b, rough: 0.34, key: [0xf7f8fa, 2.2], rim: [0xcfd8e3, 1.0], env: 1.05, pool: 0xdfe4ea, poolOp: 0.14, make: buildDarkStudioEnv },
+    showroom: { label: 'Showroom',                  stops: ['#373C42', '#1E2226', '#101215'], floor: 0x181b1e, rough: 0.30, key: [0xfff5e8, 2.3], rim: [0xc8d4e3, 1.1], env: 1.1,  pool: 0xe6ebf0, poolOp: 0.18, make: buildShowroomEnv }
   };
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTargets = {};
   const bgTextures = {};
-  const thumbBackground = gradientBackground(['#4b5170', '#242842', '#10121f']);
+  const thumbBackground = gradientBackground(['#373C42', '#1E2226', '#101215']);
 
   function disposeScene(root) {
     root.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
@@ -294,7 +279,11 @@
     rimLight.color.setHex(e.rim[0]); rimLight.intensity = e.rim[1];
     applyFloorVisibility();
     document.body.classList.toggle('light-env', !!e.light);    // dark HUD text on bright backdrops
-    document.querySelectorAll('.env').forEach(b => b.classList.toggle('active', b.dataset.env === id));
+    document.querySelectorAll('.env').forEach(b => {
+      const active = b.dataset.env === id;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-checked', String(active));
+    });
     invalidate();
   }
 
@@ -680,15 +669,24 @@
   }
 
   function renderInfo() {
+    const e = state.entry;
     const s = state.stats;
-    const rows = s ? [
-      ['Triangles', s.tris.toLocaleString()],
-      ['Meshes', s.meshes.toLocaleString()],
-      ['Materials', s.materials],
-      ['Textures', s.textures],
-      ...(s.animations ? [['Animations', `${s.animations} (playing)`]] : []),
-      ['File size', `${mb(s.bytes)} MB`]
-    ] : [];
+    const rows = [];
+    if (e) {
+      rows.push(['Manufacturer', e.make]);
+      rows.push(['Model', e.name]);
+      if (e.year) rows.push(['Year', String(e.year)]);
+      rows.push(['Category', CLASS_BY_ID[e.cls].label]);
+      rows.push(['Availability', isAvailable(e) ? '3D model ready' : 'Model file missing']);
+    }
+    if (s) {
+      rows.push(['Triangles', s.tris.toLocaleString()]);
+      rows.push(['Meshes', s.meshes.toLocaleString()]);
+      rows.push(['Materials', String(s.materials)]);
+      rows.push(['Textures', String(s.textures)]);
+      if (s.animations) rows.push(['Animations', `${s.animations} (playing)`]);
+      rows.push(['File size', `${mb(s.bytes)} MB`]);
+    }
     const dl = $('#info');
     dl.replaceChildren(...rows.flatMap(([k, v]) => {
       const dt = document.createElement('dt'); dt.textContent = k;
@@ -938,7 +936,7 @@
     buildChips();
     if (home.built) { buildHomeChips(); if (home.filter === 'fav') renderHome(); }
     if (state.filter === 'fav') renderList();
-    toast(on ? `♥ Added ${v.make} ${v.name} to favourites` : `Removed ${v.make} ${v.name} from favourites`);
+    toast(on ? `Added ${v.make} ${v.name} to favourites` : `Removed ${v.make} ${v.name} from favourites`);
   }
   function syncFavUI() {
     document.querySelectorAll('.fav[data-fav-file], .item .fav, .card .fav').forEach(el => {
@@ -947,6 +945,10 @@
     });
     const hudOn = !!(state.entry && favs.has(state.entry.file));
     $('#btn-fav').setAttribute('aria-pressed', String(hudOn));
+    for (const id of ['#nav-fav-count', '#mobile-fav-count']) {
+      const badge = $(id);
+      if (badge) { badge.textContent = favs.size; badge.hidden = favs.size === 0; }
+    }
   }
   function pushRecent(file) {
     recent = [file, ...recent.filter(f => f !== file)].slice(0, 8);
@@ -976,9 +978,19 @@
     loadVehicle(v);
   });
 
-  searchEl.addEventListener('input', () => { state.query = searchEl.value; renderList(); });
+  const searchClearEl = $('#search-clear');
+  searchEl.addEventListener('input', () => {
+    state.query = searchEl.value;
+    if (searchClearEl) searchClearEl.hidden = !searchEl.value;
+    renderList();
+  });
+  if (searchClearEl) {
+    searchClearEl.addEventListener('click', () => {
+      searchEl.value = ''; state.query = ''; searchClearEl.hidden = true; renderList(); searchEl.focus();
+    });
+  }
   searchEl.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { searchEl.value = ''; state.query = ''; renderList(); searchEl.blur(); }
+    if (e.key === 'Escape') { searchEl.value = ''; state.query = ''; if (searchClearEl) searchClearEl.hidden = true; renderList(); searchEl.blur(); }
     if (e.key === 'Enter') { const first = visibleVehicles().find(isAvailable); if (first) { loadVehicle(first); searchEl.blur(); } }
   });
 
@@ -994,12 +1006,13 @@
     const shown = visibleVehicles();
     const idx = shown.findIndex(v => v.file === entry.file);
     $('#hud-index').textContent = idx >= 0 ? `${idx + 1} / ${shown.length}` : `– / ${shown.length}`;
-    document.title = `${entry.make} ${entry.name} – Vehicle Showroom`;
+    document.title = `${entry.make} ${entry.name} — MOTORATLAS`;
     $('#btn-fav').setAttribute('aria-pressed', String(favs.has(entry.file)));
     listEl.querySelectorAll('.item.active').forEach(el => el.classList.remove('active'));
     const el = listEl.querySelector(`.item[data-file="${CSS.escape(entry.file)}"]`);
     if (el) { el.classList.add('active'); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     $('#btn-flip').disabled = !(state.pivot && state.last && state.last.file === entry.file);
+    renderInfo();
   }
 
   function step(dir) {
@@ -1016,10 +1029,32 @@
     Object.entries(ENVS).forEach(([id, e]) => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'env'; b.dataset.env = id; b.textContent = e.label;
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(id === state.env));
       b.style.background = `radial-gradient(ellipse at 50% 30%, ${e.stops[0]}, ${e.stops[1]} 60%, ${e.stops[2]})`;
-      if (id === 'studio') b.style.color = '#1c2330', b.style.textShadow = 'none';
+      if (e.light) b.style.color = '#191B1D';
       b.addEventListener('click', () => setEnv(id));
       host.appendChild(b);
+    });
+  }
+
+  function initPanelTabs() {
+    const tabs = document.querySelectorAll('.panel-tab');
+    const sections = document.querySelectorAll('.panel-section');
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        const target = tab.dataset.tab;
+        tabs.forEach(t => {
+          const active = t.dataset.tab === target;
+          t.classList.toggle('active', active);
+          t.setAttribute('aria-selected', String(active));
+        });
+        sections.forEach(sec => {
+          const active = sec.dataset.section === target;
+          sec.classList.toggle('active', active);
+          sec.hidden = !active;
+        });
+      });
     });
   }
 
@@ -1063,50 +1098,61 @@
     if (hidden) toast('Interface hidden – press H to bring it back');
   }
 
-  function togglePanel() {
-    const closed = $('#panel').classList.toggle('closed');
-    $('#btn-panel').setAttribute('aria-pressed', String(!closed));
+  // Studio Controls open on demand (closed by default so the vehicle is never covered); the choice is remembered.
+  function setPanelOpen(open, { persist = true } = {}) {
+    const panel = $('#panel');
+    panel.classList.toggle('closed', !open);
+    panel.inert = !open;                          // a closed panel must not be reachable with Tab
+    $('#btn-panel').setAttribute('aria-pressed', String(open));
+    $('#btn-panel').setAttribute('aria-expanded', String(open));
+    if (persist) store.set('panel', open);
   }
+  function togglePanel() { setPanelOpen($('#panel').classList.contains('closed')); }
 
-  /* --- colour themes -------------------------------------------------------- */
-  function buildThemePicker(host) {
-    host.replaceChildren();
-    THEMES.forEach(t => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'theme-tile'; b.dataset.theme = t.id; b.title = t.label; b.setAttribute('aria-label', t.label);
-      const dot = document.createElement('i'); dot.style.background = `linear-gradient(135deg, ${t.dots.join(', ')})`;
-      const txt = document.createElement('span'); txt.append(t.label);
-      const sm = document.createElement('small'); sm.textContent = t.sub; txt.appendChild(sm);
-      b.append(dot, txt);
-      b.addEventListener('click', () => setTheme(t.id, { syncEnv: true, announce: true }));
-      host.appendChild(b);
-    });
+  // Vehicle library: a drawer on small screens, collapsible column on desktop.
+  const mqMobile = window.matchMedia('(max-width: 900px)');
+  function setSidebarCollapsed(collapsed, { persist = true } = {}) {
+    document.body.classList.toggle('side-collapsed', collapsed);
+    if (persist) store.set('sideCollapsed', collapsed);
   }
-  function setTheme(id, { syncEnv = false, announce = false } = {}) {
-    const t = THEME_BY_ID[id] || THEMES[0];
+  function syncSidebarState() {
+    const hidden = mqMobile.matches ? !document.body.classList.contains('side-open') : document.body.classList.contains('side-collapsed');
+    $('#sidebar').inert = hidden;                 // off-screen/collapsed library is not focusable
+    $('#btn-side').setAttribute('aria-expanded', String(!hidden));
+    $('#btn-side-collapse').setAttribute('aria-expanded', String(!hidden));
+  }
+  new MutationObserver(syncSidebarState).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  mqMobile.addEventListener('change', syncSidebarState);
+
+  /* --- light / dark theme ------------------------------------------------- */
+  function setTheme(id, { announce = false } = {}) {
+    const t = THEMES[id] || THEMES.light;
     state.theme = t.id;
     store.set('theme', t.id);
     document.documentElement.dataset.theme = t.id;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = t.meta;
-    document.querySelectorAll('.theme-tile').forEach(b => b.classList.toggle('active', b.dataset.theme === t.id));
-    if (syncEnv) setEnv(t.env);                     // the 3D lighting follows the mood of the theme
+    const nextLabel = t.id === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+    document.querySelectorAll('.theme-toggle').forEach(b => b.setAttribute('aria-label', nextLabel));
     if (announce) toast(`Theme: ${t.label}`);
   }
-  function cycleTheme() {
-    const i = THEMES.findIndex(t => t.id === state.theme);
-    setTheme(THEMES[(i + 1) % THEMES.length].id, { syncEnv: true, announce: true });
+  function toggleTheme() {
+    setTheme(state.theme === 'dark' ? 'light' : 'dark', { announce: true });
   }
-  const themePop = $('#theme-pop'), themeBtn = $('#home-theme');
-  function toggleThemePop(show = themePop.hidden) {
-    themePop.hidden = !show;
-    themeBtn.setAttribute('aria-expanded', String(show));
-  }
-  themeBtn.addEventListener('click', e => { e.stopPropagation(); toggleThemePop(); });
-  document.addEventListener('pointerdown', e => { if (!themePop.hidden && !e.target.closest('.pop-wrap')) toggleThemePop(false); });
+  $('#home-theme').addEventListener('click', toggleTheme);
+  $('#btn-theme').addEventListener('click', toggleTheme);
 
   /* --- help, share, favourite --------------------------------------------- */
-  function toggleHelp(show = $('#help').hidden) { $('#help').hidden = !show; }
+  // Shortcuts dialog: focus moves in, Tab stays inside, Esc/close returns focus to where it came from.
+  let helpReturnFocus = null;
+  function toggleHelp(show = $('#help').hidden) {
+    const help = $('#help');
+    if (show === !help.hidden) return;
+    help.hidden = !show;
+    if (show) { helpReturnFocus = document.activeElement; $('#help-close').focus(); }
+    else if (helpReturnFocus && helpReturnFocus.focus) { helpReturnFocus.focus(); helpReturnFocus = null; }
+  }
+  $('#help').addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); $('#help-close').focus(); } });
   async function shareLink() {
     const url = location.href;
     try { await navigator.clipboard.writeText(url); toast('Link copied to clipboard'); }
@@ -1129,9 +1175,14 @@
   $('#btn-shot').addEventListener('click', screenshot);
   $('#btn-full').addEventListener('click', toggleFullscreen);
   $('#btn-panel').addEventListener('click', togglePanel);
+  $('#panel-close').addEventListener('click', togglePanel);
   $('#btn-hide').addEventListener('click', toggleHideUI);
-  $('#btn-side').addEventListener('click', () => document.body.classList.toggle('side-open'));
-  $('#btn-side-close').addEventListener('click', () => document.body.classList.remove('side-open'));
+  $('#btn-side').addEventListener('click', () => {
+    if (mqMobile.matches) { document.body.classList.toggle('side-open'); if (document.body.classList.contains('side-open')) setTimeout(() => $('#btn-side-close').focus(), 60); }
+    else setSidebarCollapsed(false);                       // desktop: this button only shows while the library is collapsed
+  });
+  $('#btn-side-collapse').addEventListener('click', () => setSidebarCollapsed(true));
+  $('#btn-side-close').addEventListener('click', () => { document.body.classList.remove('side-open'); $('#btn-side').focus(); });
   stage.addEventListener('click', e => { if (e.target === stage) document.body.classList.remove('side-open'); });   // scrim tap
   $('#btn-reset').addEventListener('click', () => setView('three'));
   $('#btn-flip').addEventListener('click', () => {
@@ -1143,6 +1194,7 @@
   });
   $('#views').addEventListener('click', e => { const b = e.target.closest('button[data-view]'); if (b) setView(b.dataset.view); });
   $('#exposure').addEventListener('input', e => setExposure(+e.target.value));
+  $('#exposure-reset').addEventListener('click', () => setExposure(1));
   $('#chk-floor').addEventListener('change', e => { state.floor = e.target.checked; store.set('floor', state.floor); applyFloorVisibility(); });
   canvas.addEventListener('dblclick', () => setView('three'));
   document.addEventListener('fullscreenchange', () => setTimeout(resize, 60));
@@ -1152,18 +1204,22 @@
     const typing = e.target instanceof HTMLInputElement && (e.target.type === 'search' || e.target.type === 'text');
     if (typing) return;
     const k = e.key.toLowerCase();
-    if (state.mode === 'home') {                          // the gallery only needs search + theme
+    if (state.mode === 'home') {
       if (k === '/') { $('#home-search').focus(); e.preventDefault(); }
-      else if (k === 't') cycleTheme();
-      else if (k === 'escape') toggleThemePop(false);
+      else if (k === 't') toggleTheme();
       return;
     }
     if (k.startsWith('arrow') && e.target instanceof HTMLInputElement && e.target.type === 'range') return;
     const views = ['three', 'front', 'rear', 'side', 'top', 'wheel'];
-    if (k === 'escape') { if (!$('#help').hidden) toggleHelp(false); else if (!document.fullscreenElement) go('#home'); }
+    if (k === 'escape') {
+      if (!$('#help').hidden) toggleHelp(false);
+      else if (document.body.classList.contains('side-open')) document.body.classList.remove('side-open');
+      else if (!$('#panel').classList.contains('closed')) setPanelOpen(false);
+      else if (!document.fullscreenElement) go('#home');
+    }
     else if (k === '?') toggleHelp();
     else if (k === 'l') { if (state.entry) toggleFav(state.entry.file); }
-    else if (k === 't') cycleTheme();
+    else if (k === 't') toggleTheme();
     else if (k === 'arrowright') step(1);
     else if (k === 'arrowleft') step(-1);
     else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { setAutoRotate(!state.autoRotate); e.preventDefault(); }
@@ -1172,7 +1228,11 @@
     else if (k === 'h') toggleHideUI();
     else if (k === 's') screenshot();
     else if (k === 'p') togglePanel();
-    else if (k === '/') { searchEl.focus(); e.preventDefault(); }
+    else if (k === 'b' && !mqMobile.matches) setSidebarCollapsed(!document.body.classList.contains('side-collapsed'));
+    else if (k === '/') {
+      if (document.body.classList.contains('side-collapsed') && !mqMobile.matches) setSidebarCollapsed(false);   // the search lives in the library
+      setTimeout(() => searchEl.focus(), 0); e.preventDefault();
+    }
     else if (k >= '1' && k <= '6') setView(views[+k - 1]);
     else return;
   });
@@ -1197,6 +1257,7 @@
     if (home.built) renderHome();
     updateHomeNotice();
     const matched = VEHICLES.filter(isAvailable).length;
+    $('#stat-models').textContent = matched;
     toast(`Linked ${matched} of ${VEHICLES.length} vehicles`);
     if (state.mode === 'viewer') {
       const target = state.entry && isAvailable(state.entry) ? state.entry : VEHICLES.find(isAvailable);
@@ -1228,6 +1289,7 @@
   $('#btn-folder').addEventListener('click', chooseFolder);
   $('#picker-choose').addEventListener('click', chooseFolder);
   $('#loader-folder').addEventListener('click', chooseFolder);
+  $('#loader-home').addEventListener('click', () => go('#home'));
   $('#home-folder').addEventListener('click', chooseFolder);
   $('#loader-retry').addEventListener('click', () => state.entry && loadVehicle(state.entry));
   folderInput.addEventListener('change', () => { if (folderInput.files.length) linkFiles([...folderInput.files]); folderInput.value = ''; });
@@ -1290,7 +1352,7 @@
     const mk = document.createElement('small'); mk.className = 'card-make'; mk.textContent = v.make;
     const nm = document.createElement('b'); nm.className = 'card-name'; nm.textContent = v.name;
     const meta = document.createElement('span'); meta.className = 'card-meta';
-    if (v.year) { const y = document.createElement('span'); y.textContent = v.year; meta.appendChild(y); }
+    if (v.year) { const y = document.createElement('span'); y.className = 'yr'; y.textContent = v.year; meta.appendChild(y); }
     const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = CLASS_BY_ID[v.cls].label;
     meta.appendChild(tag);
     info.append(mk, nm, meta);
@@ -1329,9 +1391,16 @@
       items.forEach(v => grid.appendChild(cardEl(v)));
     }
     homeGrid.replaceChildren(frag);
+    const hasFilters = home.filter !== 'all' || home.query.trim() !== '' || home.sort !== 'class';
+    $('#home-clear-filters').hidden = !hasFilters;
     $('#home-empty').hidden = items.length > 0;
-    $('#home-empty').textContent = home.filter === 'fav' && !home.query ? 'No favourites yet - tap the heart on any vehicle.' : 'No vehicles match your search.';
+    $('#home-empty-text').textContent = home.filter === 'fav' && !home.query ? 'No favourites yet — select the heart icon on any vehicle.' : 'No vehicles match your search.';
     $('#home-count').textContent = items.length === VEHICLES.length ? `${VEHICLES.length} vehicles` : `${items.length} of ${VEHICLES.length}`;
+    const navFav = $('#nav-favourites'), navCol = $('#nav-collection'), navExp = $('#nav-explore');
+    if (navFav && navCol && navExp) {
+      navFav.classList.toggle('active', home.filter === 'fav');
+      navCol.classList.toggle('active', home.filter !== 'fav');
+    }
   }
 
   function buildHomeChips() {
@@ -1346,7 +1415,7 @@
   // ---- featured showcase (hero) ------------------------------------------------
   const FEATURED = ['2026_bugatti_tourbillon.glb', '2020_lamborghini_sian_fkp_37_ad_personam.glb', '2020_koenigsegg_jesko.glb', '2014_ferrari_laferrari.glb',
     '2021_mclaren_sabre.glb', '2025_pagani_huayra_r_evo_roadster.glb', '2026_aston_martin_valhalla.glb', '2023_porsche_mission_x_concept.glb', '2022_bmw_m4_gt3.glb'];
-  const feature = { list: [], i: 0, timer: 0, paused: false };
+  const feature = { list: [], i: 0 };
   const featureEl = $('#feature');
 
   function showFeature(i, instant = false) {
@@ -1364,13 +1433,6 @@
     if (instant) apply();
     else { featureEl.classList.add('swap'); setTimeout(apply, 320); }
   }
-  function startFeatureTimer() {
-    clearInterval(feature.timer);
-    feature.timer = setInterval(() => {
-      if (state.mode !== 'home' || feature.paused || document.hidden) return;
-      showFeature((feature.i + 1) % feature.list.length);
-    }, 5200);
-  }
   function buildFeature() {
     feature.list = FEATURED.map(f => VEHICLES.find(v => v.file === f)).filter(v => v && state.thumbs[v.file]);
     featureEl.hidden = !feature.list.length;                // no thumbnails -> no showcase
@@ -1379,16 +1441,11 @@
     feature.list.forEach((v, idx) => {
       const b = document.createElement('button');
       b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-label', `${v.make} ${v.name}`);
-      b.addEventListener('click', () => { showFeature(idx); startFeatureTimer(); });
+      b.addEventListener('click', () => showFeature(idx));
       dots.appendChild(b);
     });
     feature.i = Math.floor(Math.random() * feature.list.length);   // a different one first each visit
-    showFeature(feature.i, true);
-    startFeatureTimer();
-    featureEl.addEventListener('pointerenter', () => { feature.paused = true; });
-    featureEl.addEventListener('pointerleave', () => { feature.paused = false; });
-    featureEl.addEventListener('focusin', () => { feature.paused = true; });
-    featureEl.addEventListener('focusout', () => { feature.paused = false; });
+    showFeature(feature.i, true);                                  // no autoplay: the hero only changes when the visitor chooses
     $('#feature-card').addEventListener('click', () => go(vehicleHash(feature.list[feature.i])));
   }
 
@@ -1418,7 +1475,7 @@
     state.mode = 'home';
     document.body.classList.add('mode-home');
     document.body.classList.remove('mode-viewer', 'side-open', 'ui-hidden');
-    document.title = 'Vehicle Showroom';
+    document.title = 'MOTORATLAS — Every Car. Every Detail. Every Dimension.';
     if (!home.built) { buildHomeChips(); renderHome(); home.built = true; }
     else if (home.dirty) renderHome();
     else homeGrid.querySelectorAll('.card.current').forEach(c => c.classList.remove('current'));
@@ -1463,34 +1520,61 @@
     if (v) go(vehicleHash(v));
   });
   $('#home-free').addEventListener('click', () => go('#free'));
+  $('#hero-studio').addEventListener('click', () => go('#free'));
   $('#hero-go').addEventListener('click', () => $('#home-toolbar').scrollIntoView({ behavior: 'smooth', block: 'start' }));
   $('#home-sort').addEventListener('change', e => { home.sort = e.target.value; renderHome(); });
 
-  // subtle 3D tilt on the card under the mouse
-  let tiltRaf = 0;
-  homeGrid.addEventListener('pointermove', e => {
-    if (e.pointerType !== 'mouse') return;
-    const c = e.target.closest('.card');
-    if (!c) return;
-    cancelAnimationFrame(tiltRaf);
-    tiltRaf = requestAnimationFrame(() => {
-      const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-      c.style.setProperty('--ry', ((x - 0.5) * 9).toFixed(2) + 'deg');
-      c.style.setProperty('--rx', ((0.5 - y) * 7).toFixed(2) + 'deg');
-    });
-  });
-  homeGrid.addEventListener('pointerout', e => {
-    const c = e.target.closest && e.target.closest('.card');
-    if (c && !c.contains(e.relatedTarget)) { c.style.setProperty('--rx', '0deg'); c.style.setProperty('--ry', '0deg'); }
-  });
-  $('#home-surprise').addEventListener('click', () => {
-    const pool = VEHICLES.filter(isAvailable);
-    if (pool.length) go(vehicleHash(pool[Math.floor(Math.random() * pool.length)]));
-  });
   const homeSearch = $('#home-search');
-  homeSearch.addEventListener('input', () => { home.query = homeSearch.value; renderHome(); });
+  const homeSearchClear = $('#home-search-clear');
+  function resetHomeFilters() {
+    home.filter = 'all';
+    home.query = '';
+    home.sort = 'class';
+    homeSearch.value = '';
+    if (homeSearchClear) homeSearchClear.hidden = true;
+    $('#home-sort').value = 'class';
+    buildHomeChips();
+    renderHome();
+  }
+  $('#home-clear-filters').addEventListener('click', resetHomeFilters);
+  $('#home-empty-reset').addEventListener('click', resetHomeFilters);
+  const showFavourites = () => { home.filter = 'fav'; buildHomeChips(); renderHome(); $('#home-toolbar').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const showCollection = () => {
+    if (home.filter === 'fav') { home.filter = 'all'; buildHomeChips(); renderHome(); }
+    $('#home-toolbar').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  $('#nav-favourites').addEventListener('click', showFavourites);
+  $('#nav-collection').addEventListener('click', e => { e.preventDefault(); showCollection(); });
+
+  // compact menu for tablets / phones
+  const menuBtn = $('#nav-menu-btn'), mobileNav = $('#mobile-nav');
+  function toggleMobileNav(show = mobileNav.hidden) {
+    mobileNav.hidden = !show;
+    menuBtn.setAttribute('aria-expanded', String(show));
+    menuBtn.setAttribute('aria-label', show ? 'Close menu' : 'Open menu');
+    menuBtn.querySelector('use').setAttribute('href', show ? '#i-close' : '#i-menu');
+  }
+  menuBtn.addEventListener('click', () => toggleMobileNav());
+  mobileNav.addEventListener('click', e => {
+    const b = e.target.closest('button[data-nav]');
+    if (!b) return;
+    toggleMobileNav(false);
+    ({ explore: () => homeEl.scrollTo({ top: 0, behavior: 'smooth' }), collection: showCollection, favourites: showFavourites, studio: () => go('#free') })[b.dataset.nav]();
+  });
+  document.addEventListener('pointerdown', e => { if (!mobileNav.hidden && !e.target.closest('.home-top')) toggleMobileNav(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !mobileNav.hidden) { toggleMobileNav(false); menuBtn.focus(); } });
+  homeSearch.addEventListener('input', () => {
+    home.query = homeSearch.value;
+    if (homeSearchClear) homeSearchClear.hidden = !homeSearch.value;
+    renderHome();
+  });
+  if (homeSearchClear) {
+    homeSearchClear.addEventListener('click', () => {
+      homeSearch.value = ''; home.query = ''; homeSearchClear.hidden = true; renderHome(); homeSearch.focus();
+    });
+  }
   homeSearch.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { homeSearch.value = ''; home.query = ''; renderHome(); homeSearch.blur(); }
+    if (e.key === 'Escape') { homeSearch.value = ''; home.query = ''; if (homeSearchClear) homeSearchClear.hidden = true; renderHome(); homeSearch.blur(); }
     if (e.key === 'Enter') { const first = homeVehicles().find(isAvailable); if (first) go(vehicleHash(first)); }
   });
   $('#btn-home').addEventListener('click', () => go('#home'));
@@ -1517,21 +1601,20 @@
   function boot() {
     buildChips();
     buildEnvGrid();
+    initPanelTabs();
     buildSwatches();
     $('#count').textContent = VEHICLES.length;
     $('#count').title = `${VEHICLES.length} vehicles`;
-    $('#home-lead-count').textContent = VEHICLES.length;
-    countUp($('#stat-vehicles'), VEHICLES.length);
-    countUp($('#stat-classes'), CLASSES.length, 700);
-    buildThemePicker($('#theme-grid-home'));
-    buildThemePicker($('#theme-grid'));
-    setTheme(state.theme);                      // marks the active tile; the data-theme attribute was already set before first paint
+    $('#stat-vehicles').textContent = VEHICLES.length;
+    $('#stat-classes').textContent = CLASSES.length;
+    $('#stat-models').textContent = VEHICLES.filter(isAvailable).length;
+    setTheme(state.theme);
+    syncFavUI();
     buildFeature();
     $('#chk-floor').checked = state.floor;
-    if (window.matchMedia('(max-width: 900px)').matches) {      // phones: start with the viewer unobstructed
-      $('#panel').classList.add('closed');
-      $('#btn-panel').setAttribute('aria-pressed', 'false');
-    }
+    setPanelOpen(!mqMobile.matches && store.get('panel', false) === true, { persist: false });   // closed unless the user left it open on desktop
+    setSidebarCollapsed(!mqMobile.matches && store.get('sideCollapsed', false) === true, { persist: false });
+    syncSidebarState();
     $('#btn-rotate').setAttribute('aria-pressed', String(state.autoRotate));
     setExposure(state.exposure);
     renderList();

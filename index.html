@@ -1,27 +1,35 @@
 <!doctype html>
-<html lang="en" data-theme="neon">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Vehicle Showroom</title>
-  <meta name="description" content="A 3D showroom for viewing every vehicle model in this folder.">
-  <meta name="theme-color" content="#08051a">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff2e93' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 15.5V13l2-4.2A2 2 0 0 1 6.8 7.6h10.4a2 2 0 0 1 1.8 1.2L21 13v2.5M3 15.5h18M3 15.5v2h3v-2m12 0v2h3v-2'/%3E%3C/svg%3E">
-  <!-- apply the saved theme before first paint (no flash) -->
-  <script>try { var t = JSON.parse(localStorage.getItem('showroom.theme')); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <title>MOTORATLAS — Every Car. Every Detail. Every Dimension.</title>
+  <meta name="description" content="MotorAtlas is a digital automotive library where users can discover vehicles and inspect detailed 3D models.">
+  <meta name="theme-color" content="#F5F5F2">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23191B1D' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 15.5V13l2-4.2A2 2 0 0 1 6.8 7.6h10.4a2 2 0 0 1 1.8 1.2L21 13v2.5M3 15.5h18M3 15.5v2h3v-2m12 0v2h3v-2'/%3E%3C/svg%3E">
+  <!-- Prevent theme flash before first paint -->
+  <script>
+    try {
+      var raw = JSON.parse(localStorage.getItem('showroom.theme'));
+      var t = raw === 'dark' ? 'dark' : (raw === 'light' || raw === 'daylight' ? 'light' : (raw ? 'dark' : 'light'));
+      document.documentElement.dataset.theme = t;
+      var m = document.querySelector('meta[name="theme-color"]');
+      if (m) m.content = t === 'dark' ? '#111315' : '#F5F5F2';
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="mode-home">
 
-<!-- shared SVG icons -->
+<!-- Shared monochrome outline SVG icons -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="i-car" viewBox="0 0 24 24"><path d="M3 15.5V13l2-4.2A2 2 0 0 1 6.8 7.6h10.4a2 2 0 0 1 1.8 1.2L21 13v2.5M3 15.5h18M3 15.5v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
     <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1Z"/></symbol>
-    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.3 0 2-.8 2-1.7 0-1.4-1.3-1.7-1.3-2.9 0-.9.7-1.5 1.7-1.5H17a3.5 3.5 0 0 0 3.5-3.5C20.5 6.6 16.8 3.5 12 3.5Z"/><circle cx="7.8" cy="11" r=".9"/><circle cx="10.2" cy="7.4" r=".9"/><circle cx="14.6" cy="7.4" r=".9"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
-    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M4 7h3l10 10h3M4 17h3l3-3m4-4 3-3h3M17 4l3 3-3 3m0 4 3 3-3 3"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9"/></symbol>
     <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
     <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
@@ -42,195 +50,301 @@
   </defs>
 </svg>
 
-<!-- ===================== HOME: choose a vehicle first ===================== -->
+<!-- ===================== HOME: MOTORATLAS CATALOGUE ===================== -->
 <div id="home" class="home">
-  <div class="home-bg" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i><i class="grid-lines"></i></div>
-
   <header class="home-top">
-    <a class="brand" href="#home" aria-label="Showroom home">
-      <span class="logo"><svg class="ico"><use href="#i-car"/></svg></span>
-      <span class="brand-word">Showroom</span>
+    <a class="brand" href="#home" aria-label="MotorAtlas home">
+      <span class="brand-mark" aria-hidden="true"><svg class="ico"><use href="#i-car"/></svg></span>
+      <span class="brand-word">MOTORATLAS</span>
     </a>
+
+    <nav class="home-nav" aria-label="Primary">
+      <a href="#home" class="nav-link active" id="nav-explore">Explore</a>
+      <a href="#home-toolbar" class="nav-link" id="nav-collection">Collection</a>
+      <button type="button" class="nav-link" id="nav-favourites">Favourites <span id="nav-fav-count" class="nav-badge" hidden>0</span></button>
+    </nav>
+
     <label class="search home-search">
       <svg class="ico"><use href="#i-search"/></svg>
-      <input id="home-search" type="search" placeholder="Search make, model, year…" autocomplete="off" spellcheck="false">
+      <input id="home-search" type="search" placeholder="Search make, model, year…" autocomplete="off" spellcheck="false" aria-label="Search vehicles">
+      <button id="home-search-clear" class="search-clear" type="button" aria-label="Clear search" hidden><svg class="ico"><use href="#i-close"/></svg></button>
       <kbd>/</kbd>
     </label>
+
     <div class="top-actions">
-      <div class="pop-wrap">
-        <button id="home-theme" class="icon" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Change theme" title="Change theme">
-          <svg class="ico"><use href="#i-palette"/></svg>
-        </button>
-        <div id="theme-pop" class="pop" role="menu" hidden>
-          <p class="pop-title">Colour theme</p>
-          <div id="theme-grid-home" class="theme-grid"></div>
-        </div>
-      </div>
-      <button id="home-free" class="solid" type="button" title="Jump straight into the viewer and switch vehicles from the sidebar">
-        Free roam <svg class="ico"><use href="#i-arrow"/></svg>
+      <button id="nav-menu-btn" class="icon-btn nav-menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-nav"><svg class="ico"><use href="#i-menu"/></svg></button>
+      <button id="home-theme" class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme" title="Toggle theme (T)">
+        <svg class="ico ico-sun"><use href="#i-sun"/></svg>
+        <svg class="ico ico-moon"><use href="#i-moon"/></svg>
+      </button>
+      <button id="home-free" class="btn-secondary" type="button" title="Enter the 3D inspection studio">
+        <span>3D Studio</span>
+        <svg class="ico"><use href="#i-arrow"/></svg>
       </button>
     </div>
+
+    <!-- compact navigation for tablets and phones -->
+    <nav id="mobile-nav" class="mobile-nav" aria-label="Menu" hidden>
+      <button type="button" data-nav="explore">Explore</button>
+      <button type="button" data-nav="collection">Collection</button>
+      <button type="button" data-nav="favourites">Favourites <span id="mobile-fav-count" class="nav-badge" hidden>0</span></button>
+      <button type="button" data-nav="studio">Enter 3D Studio <svg class="ico"><use href="#i-arrow"/></svg></button>
+    </nav>
   </header>
 
-  <section class="hero">
+  <section class="hero" aria-labelledby="hero-heading">
     <div class="hero-copy">
-      <p class="eyebrow"><i class="live"></i><span id="home-lead-count">0</span> vehicles · live 3D</p>
-      <h1>Choose your <span class="grad-text">vehicle</span></h1>
-      <p class="lead">Pick any ride to step into the showroom and inspect it from every angle.
-        Once you're inside, <b>free roam</b> lets you switch to any other vehicle from the sidebar.</p>
+      <p class="eyebrow">THE AUTOMOTIVE COLLECTION</p>
+      <h1 id="hero-heading">Explore the world of automobiles.</h1>
+      <p class="lead">Discover iconic vehicles, examine their proportions and inspect every detail through interactive 3D models. Every Car. Every Detail. Every Dimension.</p>
       <div class="hero-actions">
-        <button id="hero-go" class="solid big" type="button">Explore the showroom <svg class="ico"><use href="#i-arrow"/></svg></button>
-        <button id="home-surprise" class="ghost big" type="button"><svg class="ico"><use href="#i-shuffle"/></svg>Surprise me</button>
+        <button id="hero-go" class="btn-primary" type="button">
+          <span>Explore Collection</span>
+          <svg class="ico"><use href="#i-arrow"/></svg>
+        </button>
+        <button id="hero-studio" class="btn-secondary" type="button">
+          <span>Enter 3D Studio</span>
+        </button>
       </div>
-      <ul class="stats">
-        <li><b id="stat-vehicles">0</b><span>vehicles</span></li>
-        <li><b id="stat-classes">0</b><span>classes</span></li>
-        <li><b>360°</b><span>orbit &amp; zoom</span></li>
-        <li><b>5</b><span>themes</span></li>
-      </ul>
+      <dl class="stats" aria-label="Collection statistics">
+        <div class="stat-item">
+          <dt>Total Vehicles</dt>
+          <dd id="stat-vehicles">0</dd>
+        </div>
+        <div class="stat-item">
+          <dt>Categories</dt>
+          <dd id="stat-classes">0</dd>
+        </div>
+        <div class="stat-item">
+          <dt>Available 3D Models</dt>
+          <dd id="stat-models">0</dd>
+        </div>
+      </dl>
     </div>
 
     <div class="feature" id="feature" aria-label="Featured vehicle">
-      <i class="feature-glow" aria-hidden="true"></i>
       <button id="feature-card" class="feature-card" type="button">
-        <span class="feature-img"><img id="feature-img" alt=""></span>
-        <span class="feature-info">
-          <small id="feature-make" class="card-make"></small>
-          <b id="feature-name"></b>
-          <span id="feature-meta" class="card-meta"></span>
+        <span class="feature-img">
+          <img id="feature-img" alt="">
         </span>
-        <span class="feature-cta">View in 3D <svg class="ico"><use href="#i-arrow"/></svg></span>
+        <span class="feature-strip">
+          <span class="feature-info">
+            <span id="feature-make" class="feature-make"></span>
+            <strong id="feature-name" class="feature-name"></strong>
+            <span id="feature-meta" class="feature-meta"></span>
+          </span>
+          <span class="feature-cta">
+            <span>View in 3D</span>
+            <svg class="ico"><use href="#i-arrow"/></svg>
+          </span>
+        </span>
       </button>
-      <div id="feature-dots" class="feature-dots" role="tablist" aria-label="Featured vehicles"></div>
+      <div class="feature-controls">
+        <div id="feature-dots" class="feature-dots" role="tablist" aria-label="Featured vehicles"></div>
+      </div>
     </div>
   </section>
 
   <div id="home-notice" class="notice" hidden>
     <svg class="ico"><use href="#i-warn"/></svg>
     <p id="home-notice-text"></p>
-    <button id="home-folder" class="solid small" type="button">Link folder…</button>
+    <button id="home-folder" class="btn-primary btn-sm" type="button">Link folder…</button>
   </div>
 
   <div id="home-toolbar" class="home-toolbar">
-    <div id="home-chips" class="chips" role="tablist" aria-label="Filter by class"></div>
-    <label class="select" title="Sort vehicles">
-      <span class="muted">Sort</span>
-      <select id="home-sort" aria-label="Sort vehicles">
-        <option value="class">By class</option>
-        <option value="new">Newest first</option>
-        <option value="old">Oldest first</option>
-        <option value="az">Make A–Z</option>
-      </select>
-    </label>
-    <span id="home-count" class="count-pill"></span>
+    <div id="home-chips" class="chips" role="tablist" aria-label="Filter by category"></div>
+    <div class="toolbar-meta">
+      <button id="home-clear-filters" class="btn-link" type="button" hidden>Clear filters</button>
+      <label class="select" title="Sort vehicles">
+        <span class="select-label">Sort</span>
+        <select id="home-sort" aria-label="Sort vehicles">
+          <option value="class">By class</option>
+          <option value="new">Newest first</option>
+          <option value="old">Oldest first</option>
+          <option value="az">Make A–Z</option>
+        </select>
+      </label>
+      <span id="home-count" class="count-label"></span>
+    </div>
   </div>
 
-  <main id="home-grid" class="home-grid"></main>
-  <p id="home-empty" class="empty" hidden>No vehicles match your search.</p>
+  <main id="home-grid" class="home-grid" aria-label="Vehicle collection"></main>
+
+  <div id="home-empty" class="empty-state" hidden>
+    <p id="home-empty-text">No vehicles match your search.</p>
+    <button id="home-empty-reset" class="btn-secondary btn-sm" type="button">Reset filters</button>
+  </div>
+
   <footer class="home-foot">
-    <span>Drag to orbit · scroll to zoom · everything renders locally in your browser</span>
-    <span class="muted">Press <kbd>/</kbd> to search</span>
+    <span class="foot-brand">MOTORATLAS · Every Car. Every Detail. Every Dimension.</span>
+    <span class="muted">Drag to orbit · Scroll to zoom · Press <kbd>/</kbd> to search</span>
   </footer>
 </div>
 
-<!-- ===================== VIEWER / FREE ROAM ===================== -->
+<!-- ===================== 3D STUDIO / VIEWER ===================== -->
 <div id="app">
 
   <aside id="sidebar" aria-label="Vehicle library">
     <header class="side-head">
-      <div class="brand">
-        <button id="btn-home" class="brand-btn" type="button" title="Back to the home page (Esc)">
-          <span class="logo"><svg class="ico"><use href="#i-car"/></svg></span>
-          <span class="brand-stack"><b class="brand-title">Showroom</b><small>Free roam · pick any vehicle</small></span>
+      <div class="side-brand-row">
+        <button id="btn-home" class="brand-btn" type="button" title="Return to catalogue (Esc)">
+          <span class="brand-mark" aria-hidden="true"><svg class="ico"><use href="#i-car"/></svg></span>
+          <span class="brand-stack">
+            <b class="brand-title">MOTORATLAS</b>
+            <small>Collection Library</small>
+          </span>
         </button>
-        <span id="count" class="count-pill"></span>
-        <button id="btn-side-close" class="icon side-close" type="button" aria-label="Close vehicle list"><svg class="ico"><use href="#i-close"/></svg></button>
+        <span id="count" class="count-label"></span>
+        <button id="btn-side-collapse" class="icon-btn side-collapse" type="button" aria-label="Collapse vehicle library" aria-expanded="true" aria-controls="sidebar" title="Collapse library (B)"><svg class="ico"><use href="#i-chev-l"/></svg></button>
+        <button id="btn-side-close" class="icon-btn side-close" type="button" aria-label="Close vehicle library"><svg class="ico"><use href="#i-close"/></svg></button>
       </div>
-      <label class="search">
+      <label class="search side-search">
         <svg class="ico"><use href="#i-search"/></svg>
-        <input id="search" type="search" placeholder="Search make, model, year…" autocomplete="off" spellcheck="false">
+        <input id="search" type="search" placeholder="Search make, model, year…" autocomplete="off" spellcheck="false" aria-label="Search vehicle library">
+        <button id="search-clear" class="search-clear" type="button" aria-label="Clear search" hidden><svg class="ico"><use href="#i-close"/></svg></button>
         <kbd>/</kbd>
       </label>
-      <div id="chips" class="chips" role="tablist" aria-label="Filter by class"></div>
+      <div id="chips" class="chips" role="tablist" aria-label="Filter by category"></div>
     </header>
 
     <ul id="list" class="list"></ul>
     <p id="empty" class="empty" hidden>No vehicles match.</p>
 
     <footer class="side-foot">
-      <button id="btn-folder" class="ghost small" type="button"><svg class="ico"><use href="#i-folder"/></svg>Link models folder…</button>
+      <button id="btn-folder" class="btn-secondary btn-sm" type="button"><svg class="ico"><use href="#i-folder"/></svg><span>Link models folder…</span></button>
       <span id="link-state" class="muted"></span>
     </footer>
   </aside>
 
   <main id="stage">
-    <canvas id="gl" tabindex="0" aria-label="3D vehicle viewer"></canvas>
+    <canvas id="gl" tabindex="0" aria-label="3D vehicle viewport"></canvas>
 
-    <button id="btn-side" class="icon side-toggle" type="button" aria-label="Toggle vehicle list"><svg class="ico"><use href="#i-menu"/></svg></button>
+    <button id="btn-side" class="icon-btn side-toggle" type="button" aria-label="Open vehicle library"><svg class="ico"><use href="#i-menu"/></svg></button>
 
-    <!-- title card -->
+    <!-- Vehicle identity & navigation -->
     <section id="hud" class="hud" aria-live="polite">
       <div class="hud-top">
         <span id="hud-make" class="hud-make">&nbsp;</span>
         <span id="hud-index" class="hud-index"></span>
       </div>
-      <h2 id="hud-name" class="hud-name">Loading…</h2>
+      <h1 id="hud-name" class="hud-name">Loading…</h1>
       <div id="hud-meta" class="hud-meta"></div>
       <div class="hud-nav">
-        <button id="btn-home-hud" class="pill" type="button" title="Back to the gallery (Esc)"><svg class="ico"><use href="#i-home"/></svg>Home</button>
-        <button id="btn-prev" class="icon" type="button" aria-label="Previous vehicle" title="Previous (←)"><svg class="ico"><use href="#i-chev-l"/></svg></button>
-        <button id="btn-next" class="icon" type="button" aria-label="Next vehicle" title="Next (→)"><svg class="ico"><use href="#i-chev-r"/></svg></button>
-        <button id="btn-fav" class="icon fav-btn" type="button" aria-pressed="false" aria-label="Favourite" title="Favourite (L)"><svg class="ico"><use href="#i-heart"/></svg></button>
-        <button id="btn-share" class="icon" type="button" aria-label="Copy link" title="Copy link to this vehicle"><svg class="ico"><use href="#i-link"/></svg></button>
-      </div>
-    </section>
-
-    <!-- toolbar -->
-    <div id="toolbar" class="toolbar" role="toolbar" aria-label="Viewer controls">
-      <button id="btn-rotate" class="icon" type="button" aria-pressed="true" data-tip="Auto-rotate (Space)"><svg class="ico"><use href="#i-rotate"/></svg></button>
-      <button id="btn-wire" class="icon" type="button" aria-pressed="false" data-tip="Wireframe (W)"><svg class="ico"><use href="#i-cube"/></svg></button>
-      <button id="btn-shot" class="icon" type="button" data-tip="Save screenshot (S)"><svg class="ico"><use href="#i-camera"/></svg></button>
-      <button id="btn-full" class="icon" type="button" data-tip="Fullscreen (F)"><svg class="ico"><use href="#i-expand"/></svg></button>
-      <span class="sep"></span>
-      <button id="btn-panel" class="icon" type="button" aria-pressed="true" data-tip="Scene &amp; theme (P)"><svg class="ico"><use href="#i-sliders"/></svg></button>
-      <button id="btn-help" class="icon" type="button" data-tip="Shortcuts (?)"><svg class="ico"><use href="#i-help"/></svg></button>
-      <button id="btn-hide" class="icon" type="button" data-tip="Hide interface (H)"><svg class="ico"><use href="#i-eye"/></svg></button>
-    </div>
-
-    <!-- settings panel -->
-    <section id="panel" class="panel" aria-label="Scene settings">
-      <h3>Colour theme</h3>
-      <div id="theme-grid" class="theme-grid compact"></div>
-
-      <h3>Environment</h3>
-      <div id="env-grid" class="env-grid"></div>
-
-      <label class="row">
-        <span>Exposure</span>
-        <input id="exposure" type="range" min="0.4" max="2" step="0.05" value="1">
-        <output id="exposure-out">1.0</output>
-      </label>
-      <label class="row check"><span>Floor &amp; shadows</span><input id="chk-floor" type="checkbox" checked><i class="switch"></i></label>
-
-      <h3>Paint</h3>
-      <div id="paint-body">
-        <div id="swatches" class="swatches"></div>
-        <div class="row paint-actions">
-          <label class="custom-color" title="Custom colour"><input id="paint-custom" type="color" value="#c8102e"><span>Custom</span></label>
-          <button id="paint-reset" class="ghost small" type="button">Reset</button>
+        <button id="btn-home-hud" class="btn-ghost btn-sm" type="button" title="Return to catalogue (Esc)"><svg class="ico"><use href="#i-home"/></svg><span>Catalogue</span></button>
+        <div class="hud-group">
+          <button id="btn-prev" class="icon-btn" type="button" aria-label="Previous vehicle" title="Previous vehicle (←)"><svg class="ico"><use href="#i-chev-l"/></svg></button>
+          <button id="btn-next" class="icon-btn" type="button" aria-label="Next vehicle" title="Next vehicle (→)"><svg class="ico"><use href="#i-chev-r"/></svg></button>
+        </div>
+        <div class="hud-group">
+          <button id="btn-fav" class="icon-btn fav-btn" type="button" aria-pressed="false" aria-label="Favourite vehicle" title="Favourite (L)"><svg class="ico"><use href="#i-heart"/></svg></button>
+          <button id="btn-share" class="icon-btn" type="button" aria-label="Copy link" title="Copy vehicle link"><svg class="ico"><use href="#i-link"/></svg></button>
         </div>
       </div>
-      <p id="paint-none" class="muted small" hidden>No paintable body panel detected on this model.</p>
-
-      <h3>Model</h3>
-      <div class="row buttons">
-        <button id="btn-flip" class="ghost small" type="button" title="Turn the model around if it faces backwards"><svg class="ico"><use href="#i-flip"/></svg>Flip 180°</button>
-        <button id="btn-reset" class="ghost small" type="button" title="Reset camera (double-click the scene)"><svg class="ico"><use href="#i-reset"/></svg>Reset view</button>
-      </div>
-      <dl id="info" class="info"></dl>
     </section>
 
-    <!-- camera views -->
+    <!-- Viewer toolbar -->
+    <div id="toolbar" class="toolbar" role="toolbar" aria-label="Viewer controls">
+      <button id="btn-rotate" class="icon-btn" type="button" aria-pressed="true" aria-label="Auto-rotate" data-tip="Auto-rotate (Space)"><svg class="ico"><use href="#i-rotate"/></svg></button>
+      <button id="btn-wire" class="icon-btn" type="button" aria-pressed="false" aria-label="Wireframe" data-tip="Wireframe (W)"><svg class="ico"><use href="#i-cube"/></svg></button>
+      <button id="btn-shot" class="icon-btn" type="button" aria-label="Save screenshot" data-tip="Screenshot (S)"><svg class="ico"><use href="#i-camera"/></svg></button>
+      <button id="btn-full" class="icon-btn" type="button" aria-label="Toggle fullscreen" data-tip="Fullscreen (F)"><svg class="ico"><use href="#i-expand"/></svg></button>
+      <span class="sep" aria-hidden="true"></span>
+      <button id="btn-theme" class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme" data-tip="Toggle theme (T)">
+        <svg class="ico ico-sun"><use href="#i-sun"/></svg>
+        <svg class="ico ico-moon"><use href="#i-moon"/></svg>
+      </button>
+      <button id="btn-panel" class="icon-btn" type="button" aria-pressed="false" aria-expanded="false" aria-controls="panel" aria-label="Studio settings" data-tip="Studio Controls (P)"><svg class="ico"><use href="#i-sliders"/></svg></button>
+      <button id="btn-help" class="icon-btn" type="button" aria-label="Keyboard shortcuts" data-tip="Shortcuts (?)"><svg class="ico"><use href="#i-help"/></svg></button>
+      <button id="btn-hide" class="icon-btn" type="button" aria-label="Hide interface" data-tip="Hide interface (H)"><svg class="ico"><use href="#i-eye"/></svg></button>
+    </div>
+
+    <!-- Studio inspection & customisation panel -->
+    <aside id="panel" class="panel closed" aria-label="Studio Controls" inert>
+      <header class="panel-head">
+        <h2>Studio Controls</h2>
+        <button id="panel-close" class="icon-btn btn-xs" type="button" aria-label="Close studio controls"><svg class="ico"><use href="#i-close"/></svg></button>
+      </header>
+
+      <div class="panel-tabs" role="tablist" aria-label="Control sections">
+        <button type="button" class="panel-tab active" role="tab" aria-selected="true" data-tab="studio">Studio</button>
+        <button type="button" class="panel-tab" role="tab" aria-selected="false" data-tab="appearance">Appearance</button>
+        <button type="button" class="panel-tab" role="tab" aria-selected="false" data-tab="model">Model</button>
+      </div>
+
+      <div class="panel-body">
+        <!-- STUDIO TAB -->
+        <section class="panel-section active" data-section="studio">
+          <div class="ctrl-group">
+            <h3 class="ctrl-label">Environment</h3>
+            <div id="env-grid" class="env-grid" role="radiogroup" aria-label="3D Studio Environment"></div>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-row-head">
+              <label for="exposure" class="ctrl-label">Exposure</label>
+              <div class="ctrl-val-wrap">
+                <output id="exposure-out" for="exposure">1.0</output>
+                <button id="exposure-reset" class="btn-link" type="button" title="Reset exposure to 1.0">Reset</button>
+              </div>
+            </div>
+            <input id="exposure" type="range" min="0.4" max="2" step="0.05" value="1">
+          </div>
+
+          <div class="ctrl-group">
+            <label class="row check">
+              <span class="check-copy">
+                <span class="check-title">Floor &amp; shadows</span>
+                <small class="check-desc">Ground plane and contact shadow</small>
+              </span>
+              <input id="chk-floor" type="checkbox" checked>
+              <i class="switch" aria-hidden="true"></i>
+            </label>
+          </div>
+        </section>
+
+        <!-- APPEARANCE TAB -->
+        <section class="panel-section" data-section="appearance" hidden>
+          <div class="ctrl-group">
+            <h3 class="ctrl-label">Exterior Paint</h3>
+            <div id="paint-body">
+              <div id="swatches" class="swatches"></div>
+              <div class="paint-actions">
+                <label class="custom-color" title="Custom colour">
+                  <input id="paint-custom" type="color" value="#8c1d24">
+                  <span>Custom finish</span>
+                </label>
+                <button id="paint-reset" class="btn-secondary btn-sm" type="button">Reset paint</button>
+              </div>
+            </div>
+            <p id="paint-none" class="muted small" hidden>Paint customisation is not supported on this model.</p>
+          </div>
+        </section>
+
+        <!-- MODEL TAB -->
+        <section class="panel-section" data-section="model" hidden>
+          <div class="ctrl-group">
+            <h3 class="ctrl-label">Model Controls</h3>
+            <div class="model-actions">
+              <button id="btn-flip" class="btn-secondary btn-sm" type="button" title="Rotate the model 180°">
+                <svg class="ico"><use href="#i-flip"/></svg>
+                <span>Flip 180°</span>
+              </button>
+              <button id="btn-reset" class="btn-secondary btn-sm" type="button" title="Reset camera angle (double-click viewport)">
+                <svg class="ico"><use href="#i-reset"/></svg>
+                <span>Reset view</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="ctrl-group">
+            <h3 class="ctrl-label">Vehicle Information</h3>
+            <dl id="info" class="info"></dl>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Camera presets -->
     <nav id="views" class="views" aria-label="Camera views">
       <button type="button" data-view="three" class="active">3/4</button>
       <button type="button" data-view="front">Front</button>
@@ -239,9 +353,9 @@
       <button type="button" data-view="top">Top</button>
       <button type="button" data-view="wheel">Wheel</button>
     </nav>
-    <p class="hint">Drag to orbit · Scroll to zoom · Right-drag to pan · ← → to browse · <kbd>?</kbd> shortcuts</p>
+    <p class="hint">Drag to orbit · Scroll to zoom · Right-drag to pan · <kbd>?</kbd> shortcuts</p>
 
-    <!-- loading / error card (shows the vehicle's image while its 3D model loads) -->
+    <!-- Model loading & error card -->
     <div id="loader" class="loader" hidden>
       <div class="loader-card">
         <div class="loader-hero">
@@ -255,47 +369,52 @@
             <div class="bar"><i id="loader-bar"></i></div>
           </div>
           <div id="loader-actions" class="loader-actions" hidden>
-            <button id="loader-retry" class="solid small" type="button">Retry</button>
-            <button id="loader-folder" class="ghost small" type="button">Choose folder…</button>
+            <button id="loader-home" class="btn-ghost btn-sm" type="button">Catalogue</button>
+            <button id="loader-folder" class="btn-secondary btn-sm" type="button">Link folder…</button>
+            <button id="loader-retry" class="btn-primary btn-sm" type="button">Retry</button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- file:// onboarding: browsers can't read sibling files, so ask for the folder -->
+    <!-- file:// onboarding -->
     <div id="picker" class="picker" hidden>
       <div class="picker-card" id="dropzone">
         <span class="picker-ico"><svg class="ico"><use href="#i-folder"/></svg></span>
-        <h2>Open your vehicle folder</h2>
-        <p>This page was opened straight from disk, and browsers don't let a page read neighbouring files on its own.
-           Select the folder that contains the <b>.glb</b> models, or drop it here. Nothing is uploaded – files are read locally.</p>
-        <button id="picker-choose" class="solid big" type="button">Select folder…</button>
-        <p class="muted small">Tip: serve the folder with any static web server and this step disappears.</p>
+        <h2>Select vehicle models folder</h2>
+        <p>This page was opened directly from disk, so browsers restrict reading local files automatically.
+           Select the folder containing the <b>.glb</b> models, or drop it here. All files are processed locally.</p>
+        <button id="picker-choose" class="btn-primary" type="button">Select folder…</button>
+        <p class="muted small">Tip: serve this directory with a local static server to skip this step.</p>
       </div>
     </div>
 
-    <!-- keyboard shortcuts -->
+    <!-- Keyboard shortcuts modal -->
     <div id="help" class="help" hidden>
-      <div class="help-card" role="dialog" aria-label="Keyboard shortcuts">
-        <header><h2>Keyboard shortcuts</h2><button id="help-close" class="icon" type="button" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+      <div class="help-card" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+        <header>
+          <h2>Keyboard shortcuts</h2>
+          <button id="help-close" class="icon-btn btn-xs" type="button" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button>
+        </header>
         <ul class="keys">
           <li><span><kbd>←</kbd><kbd>→</kbd></span>Previous / next vehicle</li>
-          <li><span><kbd>1</kbd>–<kbd>6</kbd></span>Camera views</li>
+          <li><span><kbd>1</kbd>–<kbd>6</kbd></span>Camera presets</li>
           <li><span><kbd>Space</kbd></span>Auto-rotate</li>
           <li><span><kbd>W</kbd></span>Wireframe</li>
           <li><span><kbd>S</kbd></span>Save screenshot</li>
           <li><span><kbd>F</kbd></span>Fullscreen</li>
-          <li><span><kbd>P</kbd></span>Scene &amp; theme panel</li>
+          <li><span><kbd>P</kbd></span>Studio controls</li>
+          <li><span><kbd>B</kbd></span>Collapse / expand library</li>
           <li><span><kbd>H</kbd></span>Hide interface</li>
-          <li><span><kbd>L</kbd></span>Favourite this vehicle</li>
-          <li><span><kbd>T</kbd></span>Next colour theme</li>
+          <li><span><kbd>L</kbd></span>Favourite vehicle</li>
+          <li><span><kbd>T</kbd></span>Toggle Light / Dark</li>
           <li><span><kbd>/</kbd></span>Search</li>
-          <li><span><kbd>Esc</kbd></span>Back to the gallery</li>
+          <li><span><kbd>Esc</kbd></span>Close overlay / Catalogue</li>
         </ul>
       </div>
     </div>
 
-    <div id="toast" class="toast" role="status"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </main>
 </div>
 
@@ -303,7 +422,7 @@
 
 <script src="lib/three.bundle.js"></script>
 <script src="js/models.js"></script>
-<script src="js/thumbs.js"></script>   <!-- generated: pre-rendered thumbnails for the gallery -->
+<script src="js/thumbs.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
