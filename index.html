@@ -153,7 +153,13 @@
   </div>
 
   <div id="home-toolbar" class="home-toolbar">
-    <div id="home-chips" class="chips" role="tablist" aria-label="Filter by category"></div>
+    <nav class="cindex" aria-labelledby="home-cindex-label">
+      <div class="cindex-head">
+        <span id="home-cindex-label" class="cindex-label">Browse collection</span>
+        <button id="home-dir" class="cindex-dir" type="button" aria-expanded="false" aria-controls="home-chips"><span>Directory</span><svg class="ico"><use href="#i-chev-r"/></svg></button>
+      </div>
+      <div id="home-chips" class="chips" role="tablist" aria-labelledby="home-cindex-label" data-controls="home-grid"></div>
+    </nav>
     <div class="toolbar-meta">
       <button id="home-clear-filters" class="btn-link" type="button" hidden>Clear filters</button>
       <label class="select" title="Sort vehicles">
@@ -205,7 +211,13 @@
         <button id="search-clear" class="search-clear" type="button" aria-label="Clear search" hidden><svg class="ico"><use href="#i-close"/></svg></button>
         <kbd>/</kbd>
       </label>
-      <div id="chips" class="chips" role="tablist" aria-label="Filter by category"></div>
+      <nav class="cindex side-cindex" aria-labelledby="side-cindex-label">
+        <div class="cindex-head">
+          <span id="side-cindex-label" class="cindex-label">Browse collection</span>
+          <button id="side-dir" class="cindex-dir" type="button" aria-expanded="false" aria-controls="chips"><span>Directory</span><svg class="ico"><use href="#i-chev-r"/></svg></button>
+        </div>
+        <div id="chips" class="chips" role="tablist" aria-labelledby="side-cindex-label" data-controls="list"></div>
+      </nav>
     </header>
 
     <ul id="list" class="list"></ul>

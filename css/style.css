@@ -422,37 +422,114 @@ button:disabled {
   color: var(--text);
 }
 
-/* Category Navigation */
+/* Category Navigation — editorial collection index: text-led, mono counts, thin active rule */
+.cindex {
+  display: flex;
+  align-items: baseline;
+  gap: 6px 22px;
+  min-width: 0;
+}
+.cindex-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: none;
+}
+.cindex-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.cindex-dir {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  padding: 4px 2px;
+}
+.cindex-dir:hover { color: var(--text); }
+.cindex-dir .ico { width: 14px; height: 14px; transform: rotate(90deg); transition: transform 180ms ease; }
+.cindex-dir[aria-expanded="true"] .ico { transform: rotate(-90deg); }
+
 .chips {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px 20px;
   overflow-x: auto;
   scrollbar-width: none;
 }
 .chips::-webkit-scrollbar { display: none; }
 .chip {
+  position: relative;
   flex: none;
-  padding: 6px 11px;
-  border-radius: var(--r-md);
-  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 7px 0 8px;
+  border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  transition: color 150ms ease;
 }
-.chip:hover {
-  color: var(--text);
-  background: var(--hover);
+.chip .cx-n {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-0.35em);
 }
-.chip.active {
-  background: var(--surface-2);
-  border-color: var(--border-strong);
-  color: var(--text);
-  font-weight: 600;
+.chip::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 1.5px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 220ms cubic-bezier(.2, .7, .2, 1), opacity 150ms ease;
+  opacity: 0;
 }
+.chip:hover { color: var(--text); background: transparent; }
+.chip:hover::after { transform: scaleX(1); opacity: 0.25; }
+.chip.active { color: var(--text); font-weight: 600; background: transparent; }
+.chip.active::after { transform: scaleX(1); opacity: 1; }
+.chip.active .cx-n { color: var(--text-2); }
+.chip:focus-visible { outline-offset: 3px; border-radius: 2px; }
+
+/* Directory (expanded index): a two-column list with counts right-aligned */
+.chips.open {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+  overflow: visible;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+}
+.chips.open .chip {
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.chips.open .chip .cx-n { transform: none; }
+.chips.open .chip::after { display: none; }
+.chips.open .chip.active .cx-name::before { content: "\2014\00a0"; color: var(--muted); }
+
 
 /* ===========================================================
    HOME PAGE — EDITORIAL AUTOMOTIVE CATALOGUE
@@ -800,6 +877,10 @@ body.mode-home #app { visibility: hidden; }
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
+.home-toolbar .cindex {
+  flex: 1;
+  min-width: 0;
+}
 .home-toolbar .chips {
   flex: 1;
   min-width: 0;
@@ -1037,10 +1118,15 @@ body.mode-home #app { visibility: hidden; }
 .side-brand-row .count-label { margin-left: auto; }
 .side-close { display: none; width: 32px; height: 32px; }
 .side-collapse { width: 32px; height: 32px; }
+.side-cindex { display: grid; gap: 2px; }
+.side-cindex .cindex-dir { display: inline-flex; }
 .side-head .chips {
   margin: 0 -14px;
   padding: 0 14px;
+  gap: 2px 16px;
 }
+.side-head .chip { font-size: 12.5px; }
+.side-head .chips.open { margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; }
 
 .list {
   list-style: none;
@@ -2144,8 +2230,13 @@ body.side-collapsed .hud { left: 62px; }
     margin: 0;
   }
   .top-actions { margin-left: auto; }
-  .home-toolbar { flex-wrap: wrap; gap: 10px; }
-  .home-toolbar .chips { flex: 1 0 100%; order: 2; }
+  .home-toolbar { flex-wrap: wrap; gap: 6px 10px; }
+  .home-toolbar .cindex { flex: 1 0 100%; order: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+  .home-toolbar .cindex .chips { flex: 1 1 0; }
+  .home-toolbar .cindex .chips.open { flex: 1 0 100%; order: 3; }
+  .home-toolbar .cindex-head { order: 2; }
+  .home-toolbar .cindex-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .home-toolbar .cindex-dir { display: inline-flex; }
   .toolbar-meta { width: 100%; justify-content: space-between; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   .card .fav { opacity: 1; }
@@ -2198,7 +2289,10 @@ body.side-collapsed .hud { left: 62px; }
    where it must scroll (phones, sidebar) the right edge fades to signal that there is more. */
 @media (min-width: 761px) {
   .home-toolbar { align-items: flex-start; }
-  .home-toolbar .chips { flex-wrap: wrap; overflow: visible; row-gap: 2px; }
+  .home-toolbar .cindex-head { padding-top: 10px; }
+  .home-toolbar .chips { flex-wrap: wrap; overflow: visible; row-gap: 0; }
+  .home-toolbar .chips.open { display: flex; }
+  .home-toolbar .chips.open .chip { padding: 7px 0 8px; border-bottom: 0; }
   .toolbar-meta { min-height: 32px; }
 }
 @media (max-width: 760px) {
@@ -2211,7 +2305,8 @@ body.side-collapsed .hud { left: 62px; }
   .icon-btn, .toolbar .icon-btn { width: 40px; height: 40px; }
   .icon-btn.btn-xs { width: 40px; height: 40px; }
   .btn-sm, .btn-primary, .btn-secondary, .btn-ghost { min-height: 40px; }
-  .chip { min-height: 40px; display: inline-flex; align-items: center; }
+  .chip { min-height: 40px; align-items: center; }
+  .cindex-dir { min-height: 40px; }
   .select { min-height: 40px; }
   .select select { min-height: 40px; }
   .views button { min-height: 40px; padding-inline: 14px; }

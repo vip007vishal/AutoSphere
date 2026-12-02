@@ -1366,25 +1366,84 @@
   }
   function visibleVehicles() { return VEHICLES.filter(v => matches(v, state.filter, state.query)); }
 
-  // Chip bars (sidebar + home). A "Favourites" chip appears as soon as there is a favourite.
+  // Collection index (sidebar + home): a text-led tab list with live counts. A "Favourites" entry appears
+  // as soon as there is a favourite. Keyboard: one tab stop; arrows / Home / End move, Enter / Space select.
   function buildChipBar(host, getFilter, setFilter) {
+    const hadFocus = host.contains(document.activeElement);
+    const keepScroll = host.scrollLeft;
     host.replaceChildren();
-    const mk = (id, label, n) => {
+    const cur = getFilter();
+    const add = (id, label, n) => {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'chip' + (id === getFilter() ? ' active' : ''); b.dataset.cls = id;
-      b.textContent = `${label} · ${n}`;
-      b.addEventListener('click', () => setFilter(id));
+      const on = id === cur;
+      b.type = 'button'; b.className = 'chip' + (on ? ' active' : ''); b.dataset.cls = id;
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(on));
+      b.setAttribute('aria-label', `${label}, ${n} ${n === 1 ? 'vehicle' : 'vehicles'}`);
+      if (host.dataset.controls) b.setAttribute('aria-controls', host.dataset.controls);
+      b.tabIndex = on ? 0 : -1;
+      const nm = document.createElement('span'); nm.className = 'cx-name'; nm.textContent = label;
+      const ct = document.createElement('span'); ct.className = 'cx-n'; ct.textContent = n; ct.setAttribute('aria-hidden', 'true');
+      b.append(nm, ct);
+      b.addEventListener('click', () => { setDirectory(host, false); setFilter(id); });
       host.appendChild(b);
     };
-    mk('all', 'All', VEHICLES.length);
-    if (favs.size || getFilter() === 'fav') mk('fav', '♥ Favourites', favs.size);
-    CLASSES.forEach(c => mk(c.id, c.label, VEHICLES.filter(v => v.cls === c.id).length));
+    add('all', 'All', VEHICLES.length);
+    if (favs.size || cur === 'fav') add('fav', '\u2665 Favourites', favs.size);
+    CLASSES.forEach(c => add(c.id, c.label, VEHICLES.filter(v => v.cls === c.id).length));
+    const active = host.querySelector('.chip.active') || host.querySelector('.chip');
+    active.tabIndex = 0;
+    if (!host.dataset.roving) { host.dataset.roving = '1'; host.addEventListener('keydown', rovingKeys); }
+    host.scrollLeft = keepScroll;
+    if (host.scrollWidth > host.clientWidth + 1) {   // a scrolling row keeps the selection in view
+      const l = active.offsetLeft - host.offsetLeft, r = l + active.offsetWidth;
+      if (l < host.scrollLeft) host.scrollLeft = l - 16;
+      else if (r > host.scrollLeft + host.clientWidth) host.scrollLeft = r - host.clientWidth + 32;
+    }
+    if (hadFocus) active.focus({ preventScroll: true });
   }
+  function rovingKeys(e) {
+    const chips = [...e.currentTarget.querySelectorAll('.chip')];
+    const i = chips.indexOf(document.activeElement);
+    if (i < 0) return;
+    const n = chips.length;
+    const j = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: n - 1 }[e.key];
+    if (j == null) return;
+    e.preventDefault();
+    e.stopPropagation();                 // the viewer uses the arrow keys for previous / next vehicle
+    const t = chips[(j + n) % n];
+    chips.forEach(c => { c.tabIndex = -1; });
+    t.tabIndex = 0;
+    t.focus();
+  }
+  // The "Directory" button opens the index as a full list (phones, and the narrow sidebar).
+  function setDirectory(host, open) {
+    const btn = document.querySelector(`.cindex-dir[aria-controls="${host.id}"]`);
+    if (!btn) return;
+    host.classList.toggle('open', open);
+    btn.setAttribute('aria-expanded', String(open));
+  }
+  document.querySelectorAll('.cindex-dir').forEach(btn => btn.addEventListener('click', () => {
+    const host = document.getElementById(btn.getAttribute('aria-controls'));
+    const open = !host.classList.contains('open');
+    setDirectory(host, open);
+    if (open) (host.querySelector('.chip.active') || host.querySelector('.chip')).focus({ preventScroll: true });
+  }));
+  document.querySelectorAll('.cindex .chips').forEach(host => host.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && host.classList.contains('open')) {
+      e.stopPropagation();
+      setDirectory(host, false);
+      document.querySelector(`.cindex-dir[aria-controls="${host.id}"]`).focus();
+    }
+  }));
   function buildChips() {
     buildChipBar($('#chips'), () => state.filter, id => { state.filter = id; buildChips(); renderList(); });
   }
   function syncChips() {   // kept for callers that only need the highlight refreshed
-    document.querySelectorAll('#chips .chip').forEach(b => b.classList.toggle('active', b.dataset.cls === state.filter));
+    document.querySelectorAll('#chips .chip').forEach(b => {
+      const on = b.dataset.cls === state.filter;
+      b.classList.toggle('active', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
+    });
   }
 
   const favSpan = on => {
