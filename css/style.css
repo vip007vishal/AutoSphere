@@ -26,6 +26,8 @@ html[data-theme="light"] {
   --accent: #454B50;
   --on-accent: #FFFFFF;
   --card-img: #EAECEB;
+  --stage: radial-gradient(115% 95% at 50% 34%, #FFFFFF 0%, #F3F4F1 45%, #E3E5E2 100%);
+  --stage-floor: rgba(25, 27, 29, 0.10);
   --panel-bg: rgba(255, 255, 255, 0.95);
   --scrim: rgba(25, 27, 29, 0.42);
   --fav-active: #B9383E;
@@ -51,6 +53,8 @@ html[data-theme="dark"] {
   --accent: #C3C7C6;
   --on-accent: #111315;
   --card-img: #14171A;
+  --stage: radial-gradient(115% 95% at 50% 34%, #30353A 0%, #1F2326 48%, #141618 100%);
+  --stage-floor: rgba(0, 0, 0, 0.45);
   --panel-bg: rgba(25, 28, 31, 0.95);
   --scrim: rgba(0, 0, 0, 0.65);
   --fav-active: #D9535A;
@@ -102,7 +106,7 @@ h1, h2, h3, .brand-word, .brand-title, .feature-name, .hud-name {
 }
 
 button, input, select { font: inherit; color: inherit; }
-button { cursor: pointer; background: none; border: 0; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
 a { color: inherit; text-decoration: none; }
 [hidden] { display: none !important; }
 
@@ -659,13 +663,13 @@ body.mode-home #app { visibility: hidden; }
 .feature-img {
   display: block;
   aspect-ratio: 16 / 10;
-  background: var(--card-img);
+  background: var(--stage);
   overflow: hidden;
 }
 .feature-img img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
   transition: opacity 250ms ease, transform 400ms var(--ease);
 }
@@ -858,25 +862,44 @@ body.mode-home #app { visibility: hidden; }
 .card.missing { opacity: 0.42; }
 .card.current { border-color: var(--text); }
 
+/* Image "stage": the thumbnails are transparent cut-outs with balanced padding baked in
+   (8% sides, 12% top, 14% bottom), so they are shown whole (contain) on a soft spotlight. */
 .card-img {
   position: relative;
   display: grid;
   place-items: center;
   aspect-ratio: 16 / 10;
   overflow: hidden;
-  background: var(--card-img);
+  background: var(--stage);
   border-bottom: 1px solid var(--border);
+  isolation: isolate;
+}
+.card-img::after {             /* faint floor line under the vehicle */
+  content: "";
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 13%;
+  height: 18%;
+  background: radial-gradient(50% 50% at 50% 50%, var(--stage-floor), transparent 70%);
+  z-index: -1;
+  pointer-events: none;
+  transition: opacity 250ms ease, transform 250ms ease;
 }
 .card-img img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
   opacity: 0;
-  transition: opacity 250ms ease, transform 350ms var(--ease);
+  transition: opacity 250ms ease, transform 250ms var(--ease);
 }
 .card-img img.loaded { opacity: 1; }
-.card:hover .card-img img.loaded { transform: scale(1.03); }
+.card:hover .card-img img.loaded,
+.card:focus-visible .card-img img.loaded { transform: translateY(-3px) scale(1.035); }
+.card:hover .card-img::after { opacity: 0.7; transform: scaleX(0.94); }
 .card-img.empty {
   font-family: var(--font-head);
   font-size: 32px;
@@ -1075,7 +1098,10 @@ body.mode-home #app { visibility: hidden; }
   border-radius: var(--r-sm);
   display: grid;
   place-items: center;
-  background: var(--card-img) center / cover no-repeat;
+  background: var(--stage);
+  background-size: contain, cover;
+  background-position: center, center;
+  background-repeat: no-repeat;
   color: var(--muted);
   font-family: var(--font-head);
   font-weight: 600;
@@ -1589,7 +1615,7 @@ body.light-env .hint { color: #60646A; }
 .loader-hero {
   position: relative;
   aspect-ratio: 16 / 10;
-  background: var(--card-img);
+  background: var(--stage);
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -1600,7 +1626,7 @@ body.light-env .hint { color: #60646A; }
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 .loader-body {
   padding: 16px 18px;
@@ -1668,6 +1694,29 @@ body.light-env .hint { color: #60646A; }
   flex-wrap: wrap;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Thumbnail studio (?regen) */
+.regen {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  z-index: 12;
+  width: min(560px, calc(100% - 32px));
+  display: grid;
+  gap: 10px;
+  padding: 18px 20px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+  color: var(--text-2);
+}
+.regen h2 { font-size: 15px; color: var(--text); }
+.regen code { font-family: var(--font-mono); font-size: 12px; }
+.regen-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.regen-log { font-family: var(--font-mono); font-size: 11px; max-height: 120px; overflow: auto; white-space: pre-wrap; color: var(--fav-active); }
 @keyframes slide { 0% { margin-left: -38%; } 100% { margin-left: 100%; } }
 
 /* file:// Picker */

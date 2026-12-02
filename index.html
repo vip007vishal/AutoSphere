@@ -415,6 +415,21 @@
       </div>
     </div>
 
+    <!-- Thumbnail studio (index.html?regen) -->
+    <div id="regen" class="regen" hidden>
+      <h2>Thumbnail studio</h2>
+      <p>Re-renders every vehicle as a transparent 640×400 cut-out with balanced padding. Choose the
+         <b>project folder</b> (the one containing index.html): images are written to <code>thumbs/</code> and the
+         manifest to <code>js/thumbs.js</code>.</p>
+      <div class="regen-actions">
+        <button id="regen-folder" class="btn-primary btn-sm" type="button">Choose project folder &amp; start</button>
+        <button id="regen-download" class="btn-secondary btn-sm" type="button">Download thumbs.js instead</button>
+      </div>
+      <div class="bar"><i id="regen-bar"></i></div>
+      <p id="regen-status" class="muted small">Idle</p>
+      <pre id="regen-log" class="regen-log"></pre>
+    </div>
+
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </main>
 </div>

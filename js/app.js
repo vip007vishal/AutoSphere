@@ -38,7 +38,7 @@
     CLASS_ORDER[a.cls] - CLASS_ORDER[b.cls] || a.make.localeCompare(b.make) ||
     (a.year || 0) - (b.year || 0) || a.name.localeCompare(b.name));
   const IS_FILE = location.protocol === 'file:';
-  const REGEN = /[?&]regen\b/.test(location.search);   // ?regen -> ignore saved thumbnails (used to rebuild js/thumbs.js)
+  const REGEN = /[?&]regen\b/.test(location.search);   // ?regen -> thumbnail studio: re-renders every vehicle (see the regen tool)
 
   const store = {
     get(key, fallback) { try { const v = localStorage.getItem('showroom.' + key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; } },
@@ -60,10 +60,12 @@
   const favs = new Set(store.get('favs', []));            // favourite vehicles (file names)
   let recent = store.get('recent', []);                    // most recently viewed, newest first
 
-  // Thumbnails: built-in ones ship in js/thumbs.js; any model without one is captured the first
-  // time it is viewed and remembered in localStorage.
+  // Thumbnails: built-in ones ship as transparent WebP cut-outs in thumbs/ (listed by js/thumbs.js); any
+  // model without one is captured the first time it is viewed and remembered in localStorage.
+  // 'thumbs2' replaced the old 'thumbs' key when the framing changed: the old, badly framed JPEGs are dropped.
+  try { localStorage.removeItem('showroom.thumbs'); } catch { /* storage disabled */ }
   const BUILTIN_THUMBS = REGEN ? {} : (window.THUMBS || {});
-  const runtimeThumbs = REGEN ? {} : store.get('thumbs', {});
+  const runtimeThumbs = REGEN ? {} : store.get('thumbs2', {});
 
   const rawEnv = store.get('env', 'studio');
   const savedEnv = (rawEnv === 'studio' || rawEnv === 'dark' || rawEnv === 'showroom') ? rawEnv : 'dark';
@@ -98,7 +100,9 @@
   const stage = $('#stage');
   const canvas = $('#gl');
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  // alpha: the viewer always paints a background, but thumbnails are captured as transparent cut-outs.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -128,7 +132,15 @@
   keyLight.shadow.radius = 4;
   const rimLight = new THREE.DirectionalLight(0xffffff, 0.8);
   rimLight.position.set(-6, 4, -7);
-  scene.add(keyLight, rimLight);
+  // Key + rim live in one rig so the whole lighting setup can be rotated around the vehicle.
+  const lightRig = new THREE.Group();
+  lightRig.add(keyLight, rimLight);
+  scene.add(lightRig);
+  // Holds the visible surroundings of the current environment (walls, sky, props).
+  const envRoot = new THREE.Group();
+  envRoot.name = 'environment';
+  scene.add(envRoot);
+  let mirror = null;                               // mirrored copy of the vehicle for reflective floors
 
   // Render only when something changed (big models + laptops = happy GPU).
   let needsRender = true;
@@ -215,7 +227,6 @@
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTargets = {};
   const bgTextures = {};
-  const thumbBackground = gradientBackground(['#373C42', '#1E2226', '#101215']);
 
   function disposeScene(root) {
     root.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
@@ -616,56 +627,261 @@
     updateLimits();
     setView('three', false);
     renderer.render(scene, camera);
-    if (!state.thumbs[entry.file]) captureThumb(entry);
+    if (!state.thumbs[entry.file] && !REGEN) captureThumb(entry);
     invalidate();
 
     pushRecent(entry.file);
     canvas.classList.remove('swap'); void canvas.offsetWidth; canvas.classList.add('swap');   // soft fade-in for every model change
   }
 
-  const THUMB_W = 480, THUMB_H = 300;
-  const _corner = new THREE.Vector3();
+  /* --- thumbnails --------------------------------------------------------------
+   * Every vehicle is photographed the same way: a fixed 3/4 camera, a transparent background
+   * (only the soft contact shadow is kept) and framing computed from the *projected mesh
+   * vertices*, so long cars, tall trucks and narrow motorcycles all get balanced margins:
+   *   8% left/right, 12% top, 14% bottom (a little extra for the contact shadow).
+   * The crop is never clamped to the canvas: it is applied with setViewOffset on an
+   * off-screen sized render, so a vehicle can't end up pushed against one edge.
+   * ------------------------------------------------------------------------------ */
+  const THUMB_W = 640, THUMB_H = 400, THUMB_SS = 2;        // output size, supersampling factor
+  const PAD_X = 0.08, PAD_TOP = 0.12, PAD_BOTTOM = 0.14;
+  const thumbCam = new THREE.PerspectiveCamera(26, THUMB_W / THUMB_H, 0.05, 400);
+  const _v = new THREE.Vector3();
 
-  // Renders the current vehicle on a neutral backdrop and crops around its *projected bounds*, so every
-  // thumbnail frames its vehicle the same way regardless of window size or vehicle length.
-  function captureThumb(entry) {
-    const keep = [floor, pool].map(o => o.visible);
-    const bg = scene.background;
-    try {
-      floor.visible = pool.visible = false;          // keep the soft ground blob so the car doesn't float
-      scene.background = thumbBackground;
-      renderer.render(scene, camera);
-
-      const cw = canvas.width, ch = canvas.height, s = state.size;
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (const sx of [-1, 1]) for (const sy of [0, 1]) for (const sz of [-1, 1]) {
-        _corner.set(sx * s.x / 2, sy * s.y, sz * s.z / 2).project(camera);
-        const px = (_corner.x * 0.5 + 0.5) * cw, py = (1 - (_corner.y * 0.5 + 0.5)) * ch;
-        x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+  // World-space sample of the model's vertices (strided for multi-million-vertex models).
+  function samplePoints(root, max = 250000) {
+    root.updateMatrixWorld(true);
+    let total = 0;
+    root.traverse(o => { if (o.isMesh && !o.userData.degenerate && o.geometry.attributes.position) total += o.geometry.attributes.position.count; });
+    const stride = Math.max(1, Math.ceil(total / max));
+    const out = [];
+    root.traverse(o => {
+      if (!o.isMesh || o.userData.degenerate || !o.geometry.attributes.position) return;
+      if (o.isSkinnedMesh) {                       // posed vertices: use the precise (skinned) box corners
+        const b = new THREE.Box3().setFromObject(o, true);
+        for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) out.push(x, y, z);
+        return;
       }
-      const ar = THUMB_W / THUMB_H;
-      let w = Math.max((x1 - x0) * 1.2, (y1 - y0) * 1.2 * ar), h = w / ar;
-      if (w > cw) { w = cw; h = w / ar; }
-      if (h > ch) { h = ch; w = h * ar; }
-      const sxp = clamp((x0 + x1) / 2 - w / 2, 0, cw - w), syp = clamp((y0 + y1) / 2 - h / 2 + h * 0.02, 0, ch - h);
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i += stride) { _v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); out.push(_v.x, _v.y, _v.z); }
+    });
+    return out;
+  }
 
+  // Projected 2-D bounds (pixels of a W x H frame, y pointing down) of the sampled points.
+  function projectedBounds(pts, cam, W, H) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < pts.length; i += 3) {
+      _v.set(pts[i], pts[i + 1], pts[i + 2]).project(cam);
+      const px = (_v.x * 0.5 + 0.5) * W, py = (1 - (_v.y * 0.5 + 0.5)) * H;
+      if (px < x0) x0 = px; if (px > x1) x1 = px;
+      if (py < y0) y0 = py; if (py > y1) y1 = py;
+    }
+    return { x0, y0, x1, y1 };
+  }
+
+  // Places thumbCam at the standard 3/4 angle (no crop yet). Returns the camera.
+  function placeThumbCamera(W, H) {
+    const s = state.size;
+    const tgt = new THREE.Vector3(0, s.y * 0.42, 0);
+    const r = 0.5 * Math.hypot(s.x, s.y, s.z);
+    const dist = r / Math.sin(rad(thumbCam.fov) / 2) * 1.05;
+    const az = rad(38), el = rad(12);
+    thumbCam.clearViewOffset();
+    thumbCam.aspect = W / H;
+    thumbCam.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(dist).add(tgt);
+    thumbCam.near = Math.max(0.05, dist - r * 2.5);
+    thumbCam.far = dist + r * 4;
+    thumbCam.lookAt(tgt);
+    thumbCam.updateProjectionMatrix();
+    thumbCam.updateMatrixWorld(true);
+    return thumbCam;
+  }
+
+  // Crops thumbCam (setViewOffset) so that bounds b (pixels of the uncropped W x H frame) sit in the
+  // padded inner box. Returns the crop so rendered pixels can be mapped back to the uncropped frame.
+  function cropThumbCamera(b, W, H) {
+    const bw = Math.max(1, b.x1 - b.x0), bh = Math.max(1, b.y1 - b.y0);
+    const innerW = W * (1 - 2 * PAD_X), innerH = H * (1 - PAD_TOP - PAD_BOTTOM);
+    const scale = Math.min(innerW / bw, innerH / bh);        // output px per uncropped px
+    const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    const crop = {
+      x: cx - (W / 2) / scale,                               // centred horizontally...
+      y: cy - (H * PAD_TOP + innerH / 2) / scale,            // ...and inside the padded box vertically
+      scale
+    };
+    thumbCam.setViewOffset(W, H, crop.x, crop.y, W / scale, H / scale);
+    thumbCam.updateProjectionMatrix();
+    return crop;
+  }
+
+  // Bounding box of the pixels that are actually drawn (alpha above a threshold), in output pixels.
+  function alphaBounds(ctx, W, H, threshold = 40) {
+    const d = ctx.getImageData(0, 0, W, H).data;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0, i = y * W * 4 + 3; x < W; x++, i += 4) {
+        if (d[i] > threshold) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+      }
+    }
+    return x1 < 0 ? null : { x0, y0, x1: x1 + 1, y1: y1 + 1 };
+  }
+
+  // Neutral, theme-independent lighting for cut-outs (they sit on both light and dark card stages).
+  const THUMB_LIGHT = { env: 'showroom', envIntensity: 1.1, key: [0xfff5e8, 2.3], rim: [0xc8d4e3, 1.1], exposure: 1.0 };
+
+  function renderThumb(W = THUMB_W, H = THUMB_H) {
+    if (!state.pivot) return null;
+    const hide = [floor, pool, envRoot, mirror].filter(Boolean);
+    const keepVis = hide.map(o => o.visible);
+    const keep = {
+      bg: scene.background, env: scene.environment, envI: scene.environmentIntensity, fog: scene.fog,
+      key: [keyLight.color.getHex(), keyLight.intensity], rim: [rimLight.color.getHex(), rimLight.intensity],
+      exp: renderer.toneMappingExposure, pr: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()),
+      blob: blob.visible, blobOp: blob.material.opacity, rig: lightRig.rotation.y
+    };
+    try {
+      hide.forEach(o => { o.visible = false; });
+      blob.visible = true;
+      blob.material.opacity = 0.55;
+      scene.background = null;
+      scene.fog = null;
+      scene.environment = envTexture(THUMB_LIGHT.env);
+      scene.environmentIntensity = THUMB_LIGHT.envIntensity;
+      keyLight.color.setHex(THUMB_LIGHT.key[0]); keyLight.intensity = THUMB_LIGHT.key[1];
+      rimLight.color.setHex(THUMB_LIGHT.rim[0]); rimLight.intensity = THUMB_LIGHT.rim[1];
+      lightRig.rotation.y = 0;
+      renderer.toneMappingExposure = THUMB_LIGHT.exposure;
+      renderer.setPixelRatio(1);
+      renderer.setSize(W * THUMB_SS, H * THUMB_SS, false);
       const out = document.createElement('canvas');
-      out.width = THUMB_W; out.height = THUMB_H;
-      const g = out.getContext('2d');
+      out.width = W; out.height = H;
+      const g = out.getContext('2d', { willReadFrequently: true });
+      g.imageSmoothingEnabled = true;
       g.imageSmoothingQuality = 'high';
-      g.drawImage(canvas, sxp, syp, w, h, 0, 0, THUMB_W, THUMB_H);
-      const url = out.toDataURL('image/jpeg', 0.8);
+      const grab = () => { g.clearRect(0, 0, W, H); g.drawImage(canvas, 0, 0, W * THUMB_SS, H * THUMB_SS, 0, 0, W, H); };
 
+      // Pass 1: frame on the projected vertices (always contains everything that can be drawn).
+      const cam = placeThumbCamera(W, H);
+      const vb = projectedBounds(samplePoints(state.pivot), cam, W, H);
+      let crop = cropThumbCamera(vb, W, H);
+      // Pass 2: re-frame on the pixels actually drawn (ignores back-facing or fully transparent parts
+      // that would otherwise leave a lopsided gap), measured without the contact shadow.
+      blob.visible = false;
+      renderer.render(scene, cam);
+      grab();
+      const ab = alphaBounds(g, W, H);
+      if (ab) {
+        const back = p => ({ x: crop.x + p.x / crop.scale, y: crop.y + p.y / crop.scale });
+        const a = back({ x: ab.x0, y: ab.y0 }), b = back({ x: ab.x1, y: ab.y1 });
+        crop = cropThumbCamera({ x0: a.x, y0: a.y, x1: b.x, y1: b.y }, W, H);
+      }
+      blob.visible = true;
+      renderer.render(scene, cam);
+      grab();
+      let url = out.toDataURL('image/webp', 0.86);
+      if (!url.startsWith('data:image/webp')) url = out.toDataURL('image/png');   // browsers without a WebP encoder
+      return url;
+    } finally {
+      hide.forEach((o, i) => { o.visible = keepVis[i]; });
+      blob.visible = keep.blob; blob.material.opacity = keep.blobOp;
+      scene.background = keep.bg; scene.environment = keep.env; scene.environmentIntensity = keep.envI; scene.fog = keep.fog;
+      keyLight.color.setHex(keep.key[0]); keyLight.intensity = keep.key[1];
+      rimLight.color.setHex(keep.rim[0]); rimLight.intensity = keep.rim[1];
+      lightRig.rotation.y = keep.rig;
+      renderer.toneMappingExposure = keep.exp;
+      renderer.setPixelRatio(keep.pr);
+      renderer.setSize(keep.size.x, keep.size.y, false);
+      renderer.render(scene, camera);            // never leave the visible canvas blank for a frame
+      invalidate();
+    }
+  }
+
+  function captureThumb(entry) {
+    try {
+      const url = renderThumb();
+      if (!url) return null;
       state.thumbs[entry.file] = url;
       runtimeThumbs[entry.file] = url;
-      if (!REGEN) store.set('thumbs', runtimeThumbs);   // only runtime-captured ones; built-ins already ship in thumbs.js
+      if (!REGEN) store.set('thumbs2', runtimeThumbs);   // only runtime-captured ones; built-ins ship in thumbs/
       setThumb(entry.file, url);
       return url;
     } catch (err) { console.warn('[autosphere] thumbnail skipped', err); return null; }
-    finally {
-      scene.background = bg;
-      floor.visible = keep[0]; pool.visible = keep[1];
+  }
+
+  // File-safe name for a vehicle's thumbnail ("2024_ford_f-150_raptor_r (1).glb" -> "2024_ford_f-150_raptor_r_1").
+  const thumbStem = file => file.replace(/\.glb$/i, '').toLowerCase().replace(/[^a-z0-9._-]+/g, '_').replace(/[._]+$/, '');
+
+  /* --- thumbnail studio: index.html?regen --------------------------------------
+   * Loads every vehicle in turn, photographs it with renderThumb() and writes
+   * thumbs/<stem>.webp plus the js/thumbs.js manifest straight into the project folder
+   * (File System Access API), or downloads a self-contained thumbs.js as a fallback.
+   * ------------------------------------------------------------------------------ */
+  function thumbsManifest(map) {
+    const lines = Object.keys(map).sort().map(f => `  ${JSON.stringify(f)}: ${JSON.stringify(map[f])}`);
+    return '/* Generated by the AUTOSPHERE thumbnail studio (open index.html?regen).\n' +
+      '   Maps each vehicle file to its transparent WebP cut-out in thumbs/ (640x400, balanced padding).\n' +
+      '   The app captures a thumbnail at runtime for any vehicle missing here, so entries are optional. */\n' +
+      'window.THUMBS = {\n' + lines.join(',\n') + '\n};\n';
+  }
+  async function regenOne(entry) {
+    const ok = await loadVehicle(entry);
+    if (!ok) return null;
+    await nextFrame();
+    return { file: entry.file, stem: thumbStem(entry.file), url: renderThumb() };
+  }
+  async function runRegen({ toFolder }) {
+    const bar = $('#regen-bar'), log = $('#regen-log'), status = $('#regen-status');
+    let root = null, thumbsDir = null;
+    if (toFolder) {
+      root = await window.showDirectoryPicker({ mode: 'readwrite' });
+      thumbsDir = await root.getDirectoryHandle('thumbs', { create: true });
     }
+    const map = {}, failed = [];
+    const list = VEHICLES.filter(isAvailable);
+    for (let i = 0; i < list.length; i++) {
+      const v = list[i];
+      status.textContent = `${i + 1} / ${list.length} · ${v.make} ${v.name}`;
+      bar.style.width = (i / list.length * 100).toFixed(1) + '%';
+      try {
+        const r = await regenOne(v);
+        if (!r || !r.url) { failed.push(v.file); continue; }
+        if (thumbsDir) {
+          const ext = r.url.startsWith('data:image/webp') ? 'webp' : 'png';
+          const blob = await (await fetch(r.url)).blob();
+          const w = await (await thumbsDir.getFileHandle(`${r.stem}.${ext}`, { create: true })).createWritable();
+          await w.write(blob); await w.close();
+          map[v.file] = `thumbs/${r.stem}.${ext}`;
+        } else map[v.file] = r.url;
+      } catch (err) { failed.push(v.file); console.warn('[autosphere] regen failed', v.file, err); }
+    }
+    bar.style.width = '100%';
+    const text = thumbsManifest(map);
+    if (root) {
+      const js = await root.getDirectoryHandle('js', { create: true });
+      const w = await (await js.getFileHandle('thumbs.js', { create: true })).createWritable();
+      await w.write(text); await w.close();
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+      a.download = 'thumbs.js';
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+    status.textContent = `Done: ${Object.keys(map).length} thumbnails written${failed.length ? `, ${failed.length} failed` : ''}.`;
+    log.textContent = failed.join('\n');
+  }
+  function initRegen() {
+    const el = $('#regen');
+    el.hidden = false;
+    const canWrite = typeof window.showDirectoryPicker === 'function';
+    $('#regen-folder').disabled = !canWrite;
+    if (!canWrite) $('#regen-folder').title = 'Needs a Chromium browser on http://localhost';
+    const start = toFolder => {
+      $('#regen-folder').disabled = $('#regen-download').disabled = true;
+      runRegen({ toFolder }).catch(err => { $('#regen-status').textContent = 'Stopped: ' + (err.message || err); })
+        .finally(() => { $('#regen-folder').disabled = !canWrite; $('#regen-download').disabled = false; });
+    };
+    $('#regen-folder').addEventListener('click', () => start(true));
+    $('#regen-download').addEventListener('click', () => start(false));
   }
 
   function renderInfo() {
@@ -916,7 +1132,7 @@
     $('#empty').hidden = items.length > 0;
   }
 
-  function paintThumb(el, url) { el.style.backgroundImage = `url(${url})`; el.textContent = ''; }
+  function paintThumb(el, url) { el.style.backgroundImage = `url("${url}"), var(--stage)`; el.textContent = ''; }
   function setThumb(file, url) {
     const sel = `[data-file="${CSS.escape(file)}"]`;
     const el = listEl.querySelector(`.item${sel} .thumb`);
@@ -1642,6 +1858,7 @@
     state.entry = lastViewed();                   // what "Free roam" opens, and the ring on the home grid
     hideLoader();
     requestAnimationFrame(frame);
+    if (REGEN) { if (!location.hash || location.hash === '#home') location.hash = '#free'; initRegen(); }
     route();                                      // no hash -> home page; #<vehicle> -> straight into the viewer
   }
 
@@ -1649,9 +1866,10 @@
   window.__showroom = {
     THREE, renderer, scene, camera, controls, state, VEHICLES, home,
     load: file => { if (state.mode !== 'viewer') { state.mode = 'viewer'; document.body.classList.replace('mode-home', 'mode-viewer'); resize(); } return loadVehicle(VEHICLES.find(v => v.file === file)); },
-    go, route, setEnv, setView, applyPaint, resetPaint, captureThumb,
+    go, route, setEnv, setView, applyPaint, resetPaint, captureThumb, renderThumb, regenOne, thumbStem, thumbsManifest,
     memory: () => ({ ...renderer.info.memory })
   };
+  window.__autosphere = window.__showroom;
 
   boot();
 })();
