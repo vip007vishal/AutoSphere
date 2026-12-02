@@ -1854,7 +1854,7 @@ body.side-collapsed .hud { left: 62px; }
 }
 
 @media (max-width: 760px) {
-  .home { --top-h: 108px; }
+  .home { --top-h: 115px; }
   .home-top {
     flex-wrap: wrap;
     height: auto;
@@ -1954,7 +1954,7 @@ body.side-collapsed .hud { left: 62px; }
 @media (max-width: 640px) {
   #home-free { display: none; }
   .home-top { gap: 8px; }
-  .home { --top-h: 112px; }
+  .home { --top-h: 115px; }
   .hud-nav .btn-ghost { width: 40px; }
 }
 

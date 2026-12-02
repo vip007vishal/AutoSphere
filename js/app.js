@@ -1398,8 +1398,11 @@
     $('#home-count').textContent = items.length === VEHICLES.length ? `${VEHICLES.length} vehicles` : `${items.length} of ${VEHICLES.length}`;
     const navFav = $('#nav-favourites'), navCol = $('#nav-collection'), navExp = $('#nav-explore');
     if (navFav && navCol && navExp) {
-      navFav.classList.toggle('active', home.filter === 'fav');
-      navCol.classList.toggle('active', home.filter !== 'fav');
+      const isFav = home.filter === 'fav';
+      const isFiltered = !isFav && (home.filter !== 'all' || home.query.trim() !== '' || home.sort !== 'class');
+      navFav.classList.toggle('active', isFav);
+      navCol.classList.toggle('active', isFiltered);
+      navExp.classList.toggle('active', !isFav && !isFiltered);
     }
   }
 
@@ -1544,7 +1547,20 @@
     $('#home-toolbar').scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   $('#nav-favourites').addEventListener('click', showFavourites);
-  $('#nav-collection').addEventListener('click', e => { e.preventDefault(); showCollection(); });
+  $('#nav-collection').addEventListener('click', e => {
+    e.preventDefault();
+    showCollection();
+    $('#nav-explore').classList.remove('active');
+    $('#nav-collection').classList.add('active');
+  });
+  $('#nav-explore').addEventListener('click', e => {
+    e.preventDefault();
+    homeEl.scrollTo({ top: 0, behavior: 'smooth' });
+    if (home.filter === 'fav') { home.filter = 'all'; buildHomeChips(); renderHome(); }
+    $('#nav-explore').classList.add('active');
+    $('#nav-collection').classList.remove('active');
+    $('#nav-favourites').classList.remove('active');
+  });
 
   // compact menu for tablets / phones
   const menuBtn = $('#nav-menu-btn'), mobileNav = $('#mobile-nav');
