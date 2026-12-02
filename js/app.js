@@ -68,7 +68,8 @@
   const runtimeThumbs = REGEN ? {} : store.get('thumbs2', {});
 
   const rawEnv = store.get('env', 'studio');
-  const savedEnv = (rawEnv === 'studio' || rawEnv === 'dark' || rawEnv === 'showroom') ? rawEnv : 'dark';
+  const ENV_IDS = ['studio', 'dark', 'showroom', 'mirror', 'gallery', 'hangar', 'tunnel', 'paddock', 'circuit', 'coastal', 'alpine', 'desert', 'rain'];
+  const savedEnv = ENV_IDS.includes(rawEnv) ? rawEnv : 'dark';
 
   const state = {
     mode: 'home',               // 'home' | 'viewer'
@@ -218,27 +219,532 @@
     return s;
   }
 
-  const ENVS = {
-    studio:   { label: 'Light Studio', light: true, stops: ['#ECEEEB', '#D8DCD9', '#B9BFBD'], floor: 0xe2e5e3, rough: 0.44, key: [0xffffff, 2.0], rim: [0xe6ecf5, 0.7], env: 1.0,  pool: 0xffffff, poolOp: 0,    make: () => new THREE.RoomEnvironment() },
-    dark:     { label: 'Dark Studio',               stops: ['#2B3036', '#191C1F', '#0D0F11'], floor: 0x15181b, rough: 0.34, key: [0xf7f8fa, 2.2], rim: [0xcfd8e3, 1.0], env: 1.05, pool: 0xdfe4ea, poolOp: 0.14, make: buildDarkStudioEnv },
-    showroom: { label: 'Showroom',                  stops: ['#373C42', '#1E2226', '#101215'], floor: 0x181b1e, rough: 0.30, key: [0xfff5e8, 2.3], rim: [0xc8d4e3, 1.1], env: 1.1,  pool: 0xe6ebf0, poolOp: 0.18, make: buildShowroomEnv }
+  /* --- procedural textures ------------------------------------------------------
+   * Everything an environment shows is painted at runtime (no image files, no network):
+   * equirectangular skies for the locations, tiling ground textures, facades and neon strips. */
+  function rng(seed) { let s = seed >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); }
+  function canvasTex(w, h, paint, { srgb = true, repeat = null, equirect = false } = {}) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    paint(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
+    if (equirect) t.mapping = THREE.EquirectangularReflectionMapping;
+    t.anisotropy = MAX_ANISO;
+    return t;
+  }
+  function speckle(g, w, h, base, n, amp, seed = 1) {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    const r = rng(seed);
+    for (let i = 0; i < n; i++) {
+      const v = (r() - 0.5) * amp;
+      g.fillStyle = v > 0 ? `rgba(255,255,255,${v})` : `rgba(0,0,0,${-v})`;
+      g.fillRect(r() * w, r() * h, 1 + r() * 2.2, 1 + r() * 2.2);
+    }
+  }
+
+  // Sky painting helpers. Canvas x = azimuth (three.js equirect convention), y = elevation (top = zenith).
+  const SKY = {
+    x: (dir, w) => (Math.atan2(dir[2], dir[0]) / (Math.PI * 2) + 0.5) * w,
+    y: (elDeg, h) => (0.5 - elDeg / 180) * h,
+    grad(g, w, h, stops) {                       // stops: [elevationDeg, colour] from +90 to -90
+      const gr = g.createLinearGradient(0, 0, 0, h);
+      for (const [el, col] of stops) gr.addColorStop(Math.min(1, Math.max(0, 0.5 - el / 180)), col);
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    },
+    glow(g, w, h, dir, elDeg, radiusDeg, stops) {   // soft radial glow (sun halo, city light)
+      const x = SKY.x(dir, w), y = SKY.y(elDeg, h), r = radiusDeg * w / 360;
+      for (const dx of [-w, 0, w]) {
+        const gr = g.createRadialGradient(x + dx, y, 0, x + dx, y, r);
+        stops.forEach(([t, c]) => gr.addColorStop(t, c));
+        g.fillStyle = gr; g.fillRect(x + dx - r, y - r, r * 2, r * 2);
+      }
+    },
+    ridge(g, w, h, { seed, base, amp, rough = 0.56, color, snow = null, snowLine = 0, octaves = 8 }) {
+      const n = 1 << octaves, r = rng(seed), H = new Float32Array(n + 1);
+      let step = n, scale = 1;
+      H[0] = H[n] = 0.5;
+      while (step > 1) {
+        const half = step / 2;
+        for (let i = half; i < n; i += step) H[i] = (H[i - half] + H[i + half]) / 2 + (r() - 0.5) * scale;
+        step = half; scale *= rough;
+      }
+      let mn = Infinity, mx = -Infinity;
+      for (const v of H) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
+      const hy = h / 2, pd = h / 180;
+      g.save();
+      g.beginPath(); g.moveTo(0, hy + 3);
+      for (let i = 0; i <= n; i++) g.lineTo(i / n * w, hy - (base + (H[i] - mn) / (mx - mn || 1) * amp) * pd);
+      g.lineTo(w, hy + 3); g.closePath();
+      g.fillStyle = color; g.fill();
+      if (snow) {
+        g.clip();
+        const sy = hy - snowLine * pd, gr = g.createLinearGradient(0, sy - amp * pd * 0.6, 0, sy);
+        gr.addColorStop(0, snow); gr.addColorStop(0.75, snow); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr; g.fillRect(0, 0, w, sy);
+      }
+      g.restore();
+    },
+    skyline(g, w, h, { seed, color, minH, maxH, windows = null, density = 0.3, gap = 1.2 }) {
+      const r = rng(seed), hy = h / 2, pd = h / 180, pw = w / 360;
+      let x = 0;
+      while (x < w) {
+        const bw = (0.7 + r() * 2.6) * pw, bh = (minH + r() * r() * (maxH - minH)) * pd;
+        g.fillStyle = color; g.fillRect(x, hy - bh, bw + 0.5, bh + 3);
+        if (windows) {
+          const ws = Math.max(1, w / 1400);
+          for (let yy = hy - bh + 3 * ws; yy < hy - 2 * ws; yy += 4 * ws)
+            for (let xx = x + 1.5 * ws; xx < x + bw - 2 * ws; xx += 3.4 * ws)
+              if (r() < density) { g.fillStyle = windows[(r() * windows.length) | 0]; g.fillRect(xx, yy, 1.5 * ws, 1.8 * ws); }
+        }
+        x += bw + r() * gap * pw;
+      }
+    },
+    mesas(g, w, h, { seed, count, color, shade, minH, maxH }) {
+      const r = rng(seed), hy = h / 2, pd = h / 180, pw = w / 360;
+      for (let i = 0; i < count; i++) {
+        const cx = r() * w, bw = (5 + r() * 16) * pw, bh = (minH + r() * (maxH - minH)) * pd, tw = bw * (0.45 + r() * 0.25);
+        for (const dx of [-w, 0, w]) {
+          g.beginPath();
+          g.moveTo(cx + dx - bw / 2, hy + 2); g.lineTo(cx + dx - tw / 2, hy - bh); g.lineTo(cx + dx + tw / 2, hy - bh); g.lineTo(cx + dx + bw / 2, hy + 2);
+          g.closePath(); g.fillStyle = color; g.fill();
+          g.fillStyle = shade; g.fillRect(cx + dx - tw / 2, hy - bh, tw, Math.max(1, bh * 0.08));
+        }
+      }
+    },
+    stars(g, w, h, n, seed) {
+      const r = rng(seed);
+      for (let i = 0; i < n; i++) {
+        const y = Math.pow(r(), 1.6) * h * 0.45;
+        g.fillStyle = `rgba(255,255,255,${0.25 + r() * 0.6})`;
+        g.fillRect(r() * w, y, r() < 0.06 ? 2 : 1, 1);
+      }
+    },
+    rain(g, w, h, n, seed) {
+      const r = rng(seed);
+      g.strokeStyle = 'rgba(190,205,230,0.07)'; g.lineWidth = Math.max(1, w / 2048);
+      g.beginPath();
+      for (let i = 0; i < n; i++) { const x = r() * w, y = r() * h, l = (8 + r() * 22) * w / 2048; g.moveTo(x, y); g.lineTo(x - l * 0.18, y + l); }
+      g.stroke();
+    }
   };
 
+  // Linear HDR equirect for image-based lighting: the painted sky plus true over-bright lights (sun,
+  // floodlights), so reflections and speculars get a real light source rather than a clipped white blob.
+  const SRGB_LIN = Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+  function hdrSky(paint, lights = [], W = 512, H = 256) {
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    paint(g, W, H);
+    const px = g.getImageData(0, 0, W, H).data;
+    const data = new Float32Array(W * H * 4);
+    const L = lights.map(l => ({ d: new THREE.Vector3(...l.dir).normalize(), c: new THREE.Color(l.color), i: l.intensity, s: rad(l.size) }));
+    for (let r = 0; r < H; r++) {
+      const v = 1 - (r + 0.5) / H, th = (v - 0.5) * Math.PI, ct = Math.cos(th), st = Math.sin(th);
+      const row = (H - 1 - r) * W;             // DataTexture rows run bottom-up
+      for (let q = 0; q < W; q++) {
+        const i = (r * W + q) * 4, o = (row + q) * 4;
+        let R = SRGB_LIN[px[i]], G = SRGB_LIN[px[i + 1]], B = SRGB_LIN[px[i + 2]];
+        if (L.length) {
+          const ph = ((q + 0.5) / W - 0.5) * Math.PI * 2, x = ct * Math.cos(ph), z = ct * Math.sin(ph);
+          for (const l of L) {
+            const a = Math.acos(Math.min(1, Math.max(-1, x * l.d.x + st * l.d.y + z * l.d.z))) / l.s;
+            if (a < 4) { const k = l.i * Math.exp(-a * a); R += l.c.r * k; G += l.c.g * k; B += l.c.b * k; }
+          }
+        }
+        data[o] = R; data[o + 1] = G; data[o + 2] = B; data[o + 3] = 1;
+      }
+    }
+    const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    t.magFilter = t.minFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    return t;
+  }
+
+  /* --- visible props --------------------------------------------------------- */
+  const stdMat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0, ...o });
+  const glowMat = (color, k = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), toneMapped: true });
+  function addMesh(group, geo, mat, [x, y, z] = [0, 0, 0], { shadow = false, receive = false } = {}) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = receive;
+    group.add(m); return m;
+  }
+  function groundPlane(group, tex, color = 0xffffff, rough = 1, radius = 260) {
+    return addMesh(group, new THREE.CircleGeometry(radius, 64).rotateX(-Math.PI / 2), stdMat(color, { map: tex, roughness: rough }), [0, 0, 0], { receive: true });
+  }
+  // A road along Z (vehicles are normalised lengthwise onto Z), `x` offsets it so the car sits in a lane.
+  function road(group, { width = 8, x = 1.8, len = 420, base = '#2a2c2f', edge = '#e6e6e0', center = '#d8b23a', style = 'double', seed = 3, rough = 0.86, kerb = false }) {
+    const tex = canvasTex(512, 1024, (g, w, h) => {
+      speckle(g, w, h, base, 30000, 0.2, seed);
+      const pm = w / width;
+      if (kerb) {
+        for (let y = 0; y < h; y += h / 8) {
+          g.fillStyle = (y / (h / 8)) % 2 ? '#e8e6e1' : '#b8312c';
+          g.fillRect(0, y, 0.9 * pm, h / 8); g.fillRect(w - 0.9 * pm, y, 0.9 * pm, h / 8);
+        }
+      }
+      g.fillStyle = edge;
+      g.fillRect((kerb ? 1.0 : 0.3) * pm, 0, 0.14 * pm, h); g.fillRect(w - (kerb ? 1.14 : 0.44) * pm, 0, 0.14 * pm, h);
+      g.fillStyle = center;
+      if (style === 'double') { g.fillRect(w / 2 - 0.22 * pm, 0, 0.1 * pm, h); g.fillRect(w / 2 + 0.12 * pm, 0, 0.1 * pm, h); }
+      else if (style === 'dashed') for (let y = 0; y < h; y += h / 4) g.fillRect(w / 2 - 0.06 * pm, y, 0.12 * pm, h / 9);
+    }, { repeat: [1, len / 40] });
+    return addMesh(group, new THREE.PlaneGeometry(width, len).rotateX(-Math.PI / 2), stdMat(0xffffff, { map: tex, roughness: rough }), [-x, 0.004, 0], { receive: true });
+  }
+  function guardrail(group, x, len = 400) {
+    const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.75, 0.16), stdMat(0x8d9196, { metalness: 0.6, roughness: 0.45 }), Math.floor(len / 4));
+    const m = new THREE.Matrix4();
+    for (let i = 0; i < posts.count; i++) { m.makeTranslation(x, 0.375, -len / 2 + i * 4); posts.setMatrixAt(i, m); }
+    group.add(posts);
+    addMesh(group, new THREE.BoxGeometry(0.05, 0.32, len), stdMat(0xb4b8bc, { metalness: 0.75, roughness: 0.3 }), [x + 0.1, 0.62, 0]);
+  }
+  function disposeGroup(root) {
+    root.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      for (const mt of mats) { for (const v of Object.values(mt)) if (v && v.isTexture) v.dispose(); mt.dispose(); }
+    });
+  }
+
+  /* --- PMREM light rooms for the interiors -------------------------------------- */
+  function roomScene(color, size = [34, 12, 34]) {
+    const s = new THREE.Scene();
+    s.add(new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial({ color, side: THREE.BackSide })));
+    return s;
+  }
+  function buildMirrorEnv() {
+    const s = roomScene(0x030304);
+    for (const x of [-4.5, -1.5, 1.5, 4.5]) lightBox(s, [0.09, 0.09, 26], [x, 5.8, 0], 0xffffff, 34);
+    for (const z of [-9, -3, 3, 9]) { lightBox(s, [0.1, 7, 0.1], [-16.8, 3, z], 0xe8eef8, 14); lightBox(s, [0.1, 7, 0.1], [16.8, 3, z], 0xe8eef8, 14); }
+    return s;
+  }
+  function buildGalleryEnv() {
+    const s = roomScene(0x8f8b84, [44, 16, 44]);
+    lightBox(s, [20, 0.3, 20], [0, 7.8, 0], 0xfffaf2, 5.5);
+    lightBox(s, [0.3, 9, 30], [-21.8, 4, 0], 0xf4efe6, 1.6);
+    lightBox(s, [0.3, 9, 30], [21.8, 4, 0], 0xf4efe6, 1.6);
+    lightBox(s, [30, 9, 0.3], [0, 4, -21.8], 0xf6f2ea, 1.3);
+    lightBox(s, [44, 0.3, 44], [0, -7.8, 0], 0xb5b1aa, 0.6);
+    return s;
+  }
+  function buildHangarEnv() {
+    const s = roomScene(0x14171a, [64, 24, 64]);
+    for (const x of [-10, 0, 10]) for (const z of [-20, -10, 0, 10, 20]) lightBox(s, [1.4, 0.2, 1.4], [x, 11.6, z], 0xfff1dc, 26);
+    lightBox(s, [26, 13, 0.3], [0, 5.5, -31.6], 0xdfe9f5, 3.6);       // open hangar door: daylight
+    lightBox(s, [64, 0.3, 64], [0, -11.8, 0], 0x2a2d30, 1);
+    return s;
+  }
+  function neonTexture(colors = ['#00e5ff', '#ff2bd6']) {
+    return canvasTex(256, 512, (g, w, h) => {
+      g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+      colors.forEach((c, i) => {
+        const y = (i + 0.5) * h / colors.length;
+        const gr = g.createLinearGradient(0, y - 22, 0, y + 22);
+        gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, c); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = gr; g.fillRect(0, y - 22, w, 44);
+        g.fillStyle = '#fff'; g.globalAlpha = 0.9; g.fillRect(0, y - 2, w, 4); g.globalAlpha = 1;
+      });
+      for (const u of [0.04, 0.96]) { g.fillStyle = '#9fdcff'; g.fillRect(u * w - 2, 0, 4, h); }   // LED edge strips
+    }, { repeat: [1, 15] });
+  }
+  function tunnelMesh(tex, k = 1, basic = false) {
+    const geo = new THREE.CylinderGeometry(7.5, 7.5, 120, 64, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2);
+    const mat = basic
+      ? new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1, 1, 1).multiplyScalar(k), side: THREE.BackSide })
+      : new THREE.MeshStandardMaterial({ color: 0x0c0d12, roughness: 0.55, metalness: 0.4, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: k, side: THREE.BackSide });
+    return new THREE.Mesh(geo, mat);
+  }
+  function buildTunnelEnv() {
+    const s = roomScene(0x020203, [60, 30, 140]);
+    const tex = neonTexture();
+    s.add(tunnelMesh(tex, 6, true));
+    s.userData.dispose = () => tex.dispose();
+    return s;
+  }
+  function buildRainEnv() {
+    const s = roomScene(0x05060b, [80, 40, 80]);
+    const r = rng(77);
+    const warm = [0xffd9a0, 0xfff0d0, 0xbfd8ff];
+    for (let i = 0; i < 160; i++) {
+      const a = r() * Math.PI * 2, d = 22 + r() * 14;
+      lightBox(s, [0.8, 0.5, 0.8], [Math.cos(a) * d, 2 + r() * 16, Math.sin(a) * d], warm[(r() * 3) | 0], 2 + r() * 4);
+    }
+    const neon = [0xff2bd6, 0x00e5ff, 0xffa31a, 0x7c4dff];
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + r() * 0.3, d = 13 + r() * 6;
+      lightBox(s, [3 + r() * 4, 0.6 + r() * 1.2, 3 + r() * 4], [Math.cos(a) * d, 3 + r() * 5, Math.sin(a) * d], neon[i % 4], 9 + r() * 8);
+    }
+    for (const z of [-12, 0, 12]) lightBox(s, [0.8, 0.3, 0.8], [7, 7, z], 0xffb46b, 18);       // sodium street lamps
+    return s;
+  }
+
+  /* --- the environments ------------------------------------------------------
+   *  floor:  the glossy disc under the car (null = the location supplies its own ground)
+   *  reflect: strength of the mirrored-vehicle reflection on that floor (0 = none)
+   *  sky:    painter for an equirectangular backdrop (locations); stops: screen-space gradient (rooms)
+   *  hdr:    lights added to the image-based lighting of a location (sun, floodlights)
+   *  build:  visible props, added to envRoot
+   * ------------------------------------------------------------------------- */
+  const SUN = (azDeg, elDeg) => { const a = rad(azDeg), e = rad(elDeg); return [Math.cos(e) * Math.cos(a), Math.sin(e), Math.cos(e) * Math.sin(a)]; };
+  const ENVS = {
+    studio: {
+      label: 'White Cyclorama', group: 'Studio', light: true, swatch: ['#FFFFFF', '#E4E7E4'],
+      stops: ['#F4F5F2', '#E2E5E2', '#C9CECB'], floor: { color: 0xeceeec, rough: 0.5 }, key: [0xffffff, 2.0], rim: [0xe6ecf5, 0.7], env: 1.0,
+      pool: 0xffffff, poolOp: 0, make: () => new THREE.RoomEnvironment()
+    },
+    dark: {
+      label: 'Graphite Studio', group: 'Studio', swatch: ['#3A4047', '#15181B'],
+      stops: ['#2B3036', '#191C1F', '#0D0F11'], floor: { color: 0x15181b, rough: 0.34, reflect: 0.08, under: 0x0d0f11 }, key: [0xf7f8fa, 2.2], rim: [0xcfd8e3, 1.0], env: 1.05,
+      pool: 0xdfe4ea, poolOp: 0.035, make: buildDarkStudioEnv
+    },
+    showroom: {
+      label: 'Showroom', group: 'Studio', swatch: ['#454B52', '#16191C'],
+      stops: ['#373C42', '#1E2226', '#101215'], floor: { color: 0x15181b, rough: 0.3, reflect: 0.16, under: 0x101215, envI: 0.45 }, key: [0xfff5e8, 2.3], rim: [0xc8d4e3, 1.1], env: 1.1,
+      pool: 0xe6ebf0, poolOp: 0.08, make: buildShowroomEnv
+    },
+    mirror: {
+      label: 'Black Mirror', group: 'Studio', swatch: ['#1A1C20', '#000000'],
+      stops: ['#0E0F12', '#060708', '#000000'], floor: { color: 0x050506, rough: 0.06, metal: 0.2, reflect: 0.5, under: 0x000000, envI: 0.6 }, key: [0xffffff, 1.4], rim: [0xdce6f5, 1.4], env: 1.15,
+      pool: 0xffffff, poolOp: 0.05, fog: [0x000000, 26, 70], make: buildMirrorEnv
+    },
+    gallery: {
+      label: 'Architectural Gallery', group: 'Studio', light: true, swatch: ['#F6F3EE', '#CFCAC2'],
+      stops: ['#EEEBE5', '#DDD9D2', '#C8C3BB'], floor: { color: 0xb9b6b0, rough: 0.32, reflect: 0.08, under: 0xb4b0aa }, key: [0xfff6ea, 1.7], rim: [0xf0f2f6, 0.6], env: 1.05,
+      pool: 0xffffff, poolOp: 0, fog: [0xddd9d2, 40, 90], make: buildGalleryEnv,
+      build(g) {
+        const wall = stdMat(0xf3f1ec, { roughness: 0.95 });
+        for (let i = 0; i < 6; i++) {
+          const a = i / 6 * Math.PI * 2 + Math.PI / 6, m = addMesh(g, new THREE.PlaneGeometry(15, 10), wall, [Math.cos(a) * 24, 5, Math.sin(a) * 24], { receive: true });
+          m.lookAt(0, 5, 0);
+        }
+        const col = stdMat(0xe9e6e0, { roughness: 0.7 });
+        for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; addMesh(g, new THREE.CylinderGeometry(0.4, 0.4, 10, 24), col, [Math.cos(a) * 21, 5, Math.sin(a) * 21], { shadow: true }); }
+        addMesh(g, new THREE.CircleGeometry(60, 48).rotateX(-Math.PI / 2), stdMat(0xb9b6b0, { roughness: 0.4 }), [0, -0.003, 0], { receive: true });
+      }
+    },
+    hangar: {
+      label: 'Industrial Hangar', group: 'Studio', swatch: ['#3B4149', '#121417'],
+      stops: ['#262B31', '#16191D', '#0B0C0E'], floor: { color: 0x34383c, rough: 0.42, reflect: 0.1, under: 0x1b1d20, envI: 0.5 }, key: [0xfff0dc, 2.1], rim: [0xc9d8ea, 1.3], env: 1.0,
+      pool: 0xfff2dd, poolOp: 0.1, fog: [0x0d0f12, 24, 72], make: buildHangarEnv,
+      build(g) {
+        const steel = stdMat(0x3a3f45, { metalness: 0.7, roughness: 0.45 });
+        for (let z = -28; z <= 28; z += 8) {
+          const arch = addMesh(g, new THREE.TorusGeometry(16, 0.22, 8, 48, Math.PI), steel, [0, 0, z]);
+          arch.scale.y = 0.85;
+        }
+        const lamp = glowMat(0xfff1dc, 3.2);
+        for (const x of [-8, 0, 8]) for (let z = -24; z <= 24; z += 8) addMesh(g, new THREE.CylinderGeometry(0.55, 0.7, 0.3, 20), lamp, [x, 12.2, z]);
+        const lines = canvasTex(1024, 1024, (c, w, h) => {
+          speckle(c, w, h, '#3b3f43', 60000, 0.16, 11);
+          c.strokeStyle = '#d4a514'; c.lineWidth = 7; c.strokeRect(w * 0.37, h * 0.3, w * 0.26, h * 0.4);
+          c.setLineDash([26, 22]); c.lineWidth = 4; c.beginPath(); c.moveTo(w * 0.2, 0); c.lineTo(w * 0.2, h); c.moveTo(w * 0.8, 0); c.lineTo(w * 0.8, h); c.stroke();
+        });
+        addMesh(g, new THREE.PlaneGeometry(26, 26).rotateX(-Math.PI / 2), stdMat(0xffffff, { map: lines, roughness: 0.55, transparent: true, alphaMap: radialTexture([[0, '#fff'], [0.55, '#fff'], [1, '#000']], { srgb: false }) }), [0, 0.002, 0], { receive: true });
+      }
+    },
+    tunnel: {
+      label: 'Neon Tunnel', group: 'Studio', swatch: ['#2A0F3A', '#03040A'], accent: 'linear-gradient(90deg,#00e5ff,#ff2bd6)',
+      stops: ['#0A0B12', '#05060A', '#000000'], floor: { color: 0x0a0b0f, rough: 0.14, metal: 0.1, reflect: 0.42, under: 0x020203 }, key: [0xd7f6ff, 1.2], rim: [0xff6be6, 1.8], env: 1.1,
+      pool: 0x8fe9ff, poolOp: 0.06, fog: [0x000000, 18, 58], make: buildTunnelEnv,
+      build(g) { g.add(tunnelMesh(neonTexture(), 2.4)); }
+    },
+    paddock: {
+      label: 'Motorsport Paddock', group: 'Location', swatch: ['#B8C3CC', '#4E5459'],
+      floor: null, key: [0xf4f7fb, 2.0], rim: [0xdfe7f0, 0.9], env: 1.0, keyPos: SUN(-35, 58), fog: [0xc3ccd3, 50, 220],
+      sky(g, w, h) {
+        SKY.grad(g, w, h, [[90, '#8fa3b6'], [30, '#b4c2ce'], [3, '#d3dbe1'], [0, '#c9d1d7'], [-1, '#4d5257'], [-90, '#3a3e42']]);
+        SKY.ridge(g, w, h, { seed: 5, base: 0.4, amp: 2.2, color: '#9aa6ae' });
+        SKY.skyline(g, w, h, { seed: 9, color: '#6f7980', minH: 1.2, maxH: 3.6, gap: 0.2 });
+      },
+      hdr: [{ dir: SUN(-35, 58), color: 0xffffff, intensity: 6, size: 14 }],
+      build(g) {
+        groundPlane(g, canvasTex(512, 512, (c, w, h) => speckle(c, w, h, '#45494e', 22000, 0.18, 21), { repeat: [70, 70] }), 0xffffff, 0.9);
+        road(g, { width: 12, x: -1.5, base: '#3d4146', edge: '#f2f2ee', center: '#f2f2ee', style: 'dashed', seed: 4 });
+        const facade = canvasTex(512, 256, (c, w, h) => {
+          c.fillStyle = '#e9ecef'; c.fillRect(0, 0, w, h);
+          c.fillStyle = '#2c3136'; c.fillRect(0, 0, w, h * 0.16);
+          const gr = c.createLinearGradient(0, h * 0.24, 0, h);
+          gr.addColorStop(0, '#3a3f45'); gr.addColorStop(1, '#16191c');
+          c.fillStyle = gr; c.fillRect(w * 0.08, h * 0.24, w * 0.84, h * 0.76);
+          c.fillStyle = '#c8102e'; c.fillRect(0, h * 0.16, w, h * 0.04);
+        }, { repeat: [8, 1] });
+        const f = addMesh(g, new THREE.PlaneGeometry(80, 6), stdMat(0xffffff, { map: facade, roughness: 0.7 }), [-15, 3, 0], { receive: true });
+        f.rotation.y = Math.PI / 2;
+        addMesh(g, new THREE.BoxGeometry(10, 0.6, 80), stdMat(0xd7dbdf), [-20, 6.3, 0]);
+        addMesh(g, new THREE.BoxGeometry(0.6, 1.1, 160), stdMat(0xeceff1, { roughness: 0.6 }), [12, 0.55, 0], { shadow: true, receive: true });
+        const fence = canvasTex(128, 128, (c, w, h) => { c.strokeStyle = '#cfd5da'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, 0); c.lineTo(w, h); c.moveTo(w, 0); c.lineTo(0, h); c.stroke(); }, { repeat: [160, 3] });
+        const fm = addMesh(g, new THREE.PlaneGeometry(160, 3.2), new THREE.MeshStandardMaterial({ map: fence, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.4 }), [12, 2.7, 0]);
+        fm.rotation.y = Math.PI / 2;
+      }
+    },
+    circuit: {
+      label: 'Night Circuit', group: 'Location', swatch: ['#1B2440', '#05070C'],
+      floor: null, key: [0xe9f1ff, 2.6], rim: [0x9fb6ff, 1.2], env: 1.0, exposure: 1.05, keyPos: [9, 14, 7], rimPos: [-11, 9, -8], fog: [0x070a12, 40, 170],
+      sky(g, w, h) {
+        SKY.grad(g, w, h, [[90, '#03050b'], [25, '#0a1022'], [2, '#1b2440'], [0, '#202a44'], [-1, '#0a0c10'], [-90, '#050608']]);
+        SKY.stars(g, w, h, 900 * (w / 2048), 13);
+        SKY.glow(g, w, h, [0, 0, -1], 0, 40, [[0, 'rgba(255,170,90,0.22)'], [1, 'rgba(255,170,90,0)']]);
+        SKY.skyline(g, w, h, { seed: 31, color: '#0b0e16', minH: 0.6, maxH: 2.6, windows: ['#ffcf8a', '#ffe7bd'], density: 0.18 });
+      },
+      hdr: [[9, 14, 7], [-11, 9, -8], [-10, 13, 12], [12, 10, -14]].map(d => ({ dir: d, color: 0xeef4ff, intensity: 40, size: 2.2 })),
+      build(g) {
+        groundPlane(g, canvasTex(512, 512, (c, w, h) => speckle(c, w, h, '#14210f', 26000, 0.2, 41), { repeat: [80, 80] }), 0xffffff, 1);
+        road(g, { width: 14, x: 0, base: '#202225', edge: '#f4f4f0', center: '#f4f4f0', style: 'none', seed: 8, rough: 0.7, kerb: true });
+        const pole = stdMat(0x5a6068, { metalness: 0.6, roughness: 0.5 }), head = glowMat(0xf4f8ff, 6);
+        for (const [x, z] of [[18, 14], [-20, -12], [-18, 22], [20, -24]]) {
+          addMesh(g, new THREE.CylinderGeometry(0.22, 0.32, 20, 12), pole, [x, 10, z]);
+          const hd = addMesh(g, new THREE.BoxGeometry(3.2, 1.4, 0.4), head, [x, 20, z]);
+          hd.lookAt(0, 0, 0);
+        }
+      }
+    },
+    coastal: {
+      label: 'Sunset Coastal Road', group: 'Location', swatch: ['#F29A55', '#3B2A55'],
+      floor: null, key: [0xffb36b, 2.6], rim: [0x8f7cff, 0.9], env: 1.0, keyPos: SUN(-20, 9), fog: [0xd88a63, 60, 260],
+      sky(g, w, h) {
+        SKY.grad(g, w, h, [[90, '#1d2350'], [35, '#47407a'], [12, '#c0607a'], [4, '#f3925a'], [0, '#ffc07a'], [-0.5, '#36507a'], [-12, '#1d2c4c'], [-90, '#10182a']]);
+        SKY.glow(g, w, h, SUN(-20, 9), 9, 26, [[0, 'rgba(255,214,150,0.95)'], [0.12, 'rgba(255,170,90,0.6)'], [1, 'rgba(255,140,80,0)']]);
+        SKY.glow(g, w, h, SUN(-20, 9), 9, 1.6, [[0, 'rgba(255,250,235,1)'], [0.7, 'rgba(255,236,190,1)'], [1, 'rgba(255,220,160,0)']]);
+        SKY.ridge(g, w, h, { seed: 17, base: -0.2, amp: 3.2, rough: 0.6, color: 'rgba(40,30,62,0.92)' });
+        const sx = SKY.x(SUN(-20, 9), w), r = rng(3);       // glitter on the sea towards the sun
+        for (let i = 0; i < 900 * w / 2048; i++) {
+          const dy = Math.pow(r(), 2) * h * 0.2, spread = (6 + dy * 0.9) * (r() - 0.5) * 2;
+          g.fillStyle = `rgba(255,${190 + r() * 50 | 0},140,${0.5 * (1 - dy / (h * 0.2))})`;
+          g.fillRect(sx + spread, h / 2 + 2 + dy, 2 + r() * 8 * w / 2048, 1);
+        }
+      },
+      hdr: [{ dir: SUN(-20, 9), color: 0xffb06a, intensity: 60, size: 2.5 }],
+      build(g) {
+        road(g, { width: 8, x: -1.9, base: '#2f3033', seed: 6 });
+        guardrail(g, -6.2);
+        // The sea, a few metres below the road, with a dark cliff edge (fog-free so it meets the painted horizon).
+        addMesh(g, new THREE.PlaneGeometry(260, 520).rotateX(-Math.PI / 2), stdMat(0x1b2a48, { roughness: 0.32, fog: false }), [-136.5, -5, 0]);
+        const cliff = addMesh(g, new THREE.PlaneGeometry(420, 5.2), stdMat(0x2a2522, { roughness: 1 }), [-6.5, -2.5, 0]);
+        cliff.rotation.y = -Math.PI / 2;
+        const verge = canvasTex(512, 512, (c, w, h) => speckle(c, w, h, '#4b4232', 26000, 0.25, 51), { repeat: [30, 120] });
+        addMesh(g, new THREE.PlaneGeometry(120, 420).rotateX(-Math.PI / 2), stdMat(0xffffff, { map: verge }), [64.1, 0, 0], { receive: true });
+        addMesh(g, new THREE.PlaneGeometry(1.2, 420).rotateX(-Math.PI / 2), stdMat(0x5a5650), [-5.8, 0.003, 0], { receive: true });
+      }
+    },
+    alpine: {
+      label: 'Alpine Mountain Pass', group: 'Location', swatch: ['#9CC3E6', '#5E6E5A'],
+      floor: null, key: [0xfffaf0, 2.7], rim: [0xb7d3ff, 1.0], env: 1.0, keyPos: SUN(-60, 42), fog: [0xc9dcec, 70, 300],
+      sky(g, w, h) {
+        SKY.grad(g, w, h, [[90, '#3d78c0'], [30, '#79a9dc'], [6, '#c4dbef'], [0, '#e3edf5'], [-1, '#56634e'], [-90, '#3c4636']]);
+        SKY.ridge(g, w, h, { seed: 2, base: 1.5, amp: 12, color: '#a9bccd', snow: '#f4f8fb', snowLine: 8.5 });
+        SKY.ridge(g, w, h, { seed: 8, base: 0.8, amp: 8, color: '#7f8f9c', snow: '#eef3f7', snowLine: 6.5 });
+        SKY.ridge(g, w, h, { seed: 12, base: 0.2, amp: 3.4, rough: 0.7, color: '#3f5242' });
+      },
+      hdr: [{ dir: SUN(-60, 42), color: 0xfff6e8, intensity: 70, size: 1.6 }],
+      build(g) {
+        groundPlane(g, canvasTex(512, 512, (c, w, h) => speckle(c, w, h, '#556148', 30000, 0.24, 61), { repeat: [70, 70] }), 0xffffff, 1);
+        road(g, { width: 7.5, x: -1.9, base: '#36383b', center: '#f0f0ea', style: 'dashed', seed: 9 });
+        guardrail(g, -5.9);
+      }
+    },
+    desert: {
+      label: 'Desert Highway', group: 'Location', swatch: ['#F4D8A8', '#B9764A'],
+      floor: null, key: [0xfff0d6, 3.0], rim: [0xc9dcff, 0.8], env: 1.0, exposure: 0.95, keyPos: SUN(30, 62), fog: [0xead7b8, 80, 320],
+      sky(g, w, h) {
+        SKY.grad(g, w, h, [[90, '#5d9ad0'], [30, '#9cc4e0'], [5, '#e9dcc3'], [0, '#f2dfbf'], [-1, '#c49a6c'], [-90, '#a77a4e']]);
+        SKY.mesas(g, w, h, { seed: 4, count: 14, color: '#c98a5e', shade: '#e0a77a', minH: 0.8, maxH: 2.4 });
+        SKY.mesas(g, w, h, { seed: 7, count: 9, color: '#a8653f', shade: '#c88458', minH: 1.6, maxH: 4.2 });
+      },
+      hdr: [{ dir: SUN(30, 62), color: 0xfff1da, intensity: 90, size: 1.5 }],
+      build(g) {
+        groundPlane(g, canvasTex(512, 512, (c, w, h) => speckle(c, w, h, '#c9a174', 34000, 0.2, 71), { repeat: [60, 60] }), 0xffffff, 1);
+        road(g, { width: 8, x: -1.9, base: '#4a4642', seed: 12 });
+      }
+    },
+    rain: {
+      label: 'Rainy City Night', group: 'Location', swatch: ['#2A2346', '#07080D'],
+      floor: { color: 0x17191d, rough: 0.12, metal: 0.1, reflect: 0.38, under: 0x07080c, map: 'wet' }, key: [0xffd2a1, 1.3], rim: [0x6fd7ff, 1.6], env: 1.15,
+      keyPos: [7, 9, 4], rimPos: [-9, 5, -6], pool: 0xffb46b, poolOp: 0.08, fog: [0x0a0c14, 22, 95],
+      sky(g, w, h) {
+        SKY.grad(g, w, h, [[90, '#06070c'], [20, '#141629'], [2, '#2a2346'], [0, '#2b2442'], [-1, '#0b0c12'], [-90, '#050609']]);
+        for (const [a, c] of [[30, 'rgba(255,43,214,0.35)'], [140, 'rgba(0,229,255,0.28)'], [250, 'rgba(255,163,26,0.3)']])
+          SKY.glow(g, w, h, SUN(a, 0), 3, 22, [[0, c], [1, 'rgba(0,0,0,0)']]);
+        SKY.skyline(g, w, h, { seed: 91, color: '#0b0c14', minH: 3, maxH: 16, windows: ['#ffd9a0', '#fff1d6', '#9fc7ff', '#ff7ae6'], density: 0.28, gap: 0.3 });
+        SKY.rain(g, w, h, 2600 * w / 2048, 5);
+      },
+      build(g) {
+        const pole = stdMat(0x2b2e33, { metalness: 0.7, roughness: 0.4 }), bulb = glowMat(0xffb46b, 4);
+        for (const z of [-12, 0, 12]) {
+          addMesh(g, new THREE.CylinderGeometry(0.09, 0.12, 7, 10), pole, [7.5, 3.5, z]);
+          addMesh(g, new THREE.BoxGeometry(1.2, 0.08, 0.08), pole, [6.9, 7, z]);
+          addMesh(g, new THREE.SphereGeometry(0.22, 16, 8), bulb, [6.4, 6.85, z]);
+        }
+        const neon = [[0xff2bd6, -14, -10], [0x00e5ff, -16, 8], [0xffa31a, 15, -16]];
+        for (const [c, x, z] of neon) { const m = addMesh(g, new THREE.BoxGeometry(4, 0.6, 0.12), glowMat(c, 3), [x, 5.5, z]); m.lookAt(0, 5.5, 0); }
+      },
+      make: buildRainEnv
+    }
+  };
+  const ENV_ORDER = Object.keys(ENVS);
+
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTargets = {};
-  const bgTextures = {};
+  const envCache = new Map();          // id -> { target, bg, fog, group, floorMap }
+  const ENV_KEEP = 3;                  // environments kept in GPU memory (the rest are rebuilt on demand)
+  const ENV_PINNED = new Set(['showroom']);   // thumbnails always light with the showroom room
 
   function disposeScene(root) {
     root.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    if (root.userData.dispose) root.userData.dispose();
   }
-  function envTexture(id) {
-    if (!envTargets[id]) {
-      const s = ENVS[id].make();
-      envTargets[id] = pmrem.fromScene(s, 0.04);
+  function wetAsphalt() {
+    return canvasTex(512, 512, (g, w, h) => {
+      speckle(g, w, h, '#1d1f23', 30000, 0.22, 99);
+      const r = rng(5);
+      for (let i = 0; i < 26; i++) {
+        const x = r() * w, y = r() * h, rx = 20 + r() * 60, ry = 8 + r() * 26;
+        const gr = g.createRadialGradient(x, y, 0, x, y, rx);
+        gr.addColorStop(0, 'rgba(8,9,12,0.75)'); gr.addColorStop(1, 'rgba(8,9,12,0)');
+        g.fillStyle = gr; g.save(); g.translate(x, y); g.scale(1, ry / rx); g.translate(-x, -y); g.fillRect(x - rx, y - rx, rx * 2, rx * 2); g.restore();
+      }
+    }, { repeat: [7, 7] });
+  }
+  function envResources(id) {
+    let res = envCache.get(id);
+    if (res) { envCache.delete(id); envCache.set(id, res); return res; }       // refresh LRU order
+    const e = ENVS[id];
+    res = {};
+    if (e.sky) {
+      res.bg = canvasTex(2048, 1024, e.sky, { equirect: true });
+      const hdr = hdrSky(e.sky, e.hdr || []);
+      res.target = pmrem.fromEquirectangular(hdr);
+      hdr.dispose();
+    } else {
+      res.bg = gradientBackground(e.stops);
+      const s = e.make();
+      res.target = pmrem.fromScene(s, 0.04);
       disposeScene(s);
     }
-    return envTargets[id].texture;
+    if (e.fog) res.fog = new THREE.Fog(e.fog[0], e.fog[1], e.fog[2]);
+    if (e.floor && e.floor.map === 'wet') res.floorMap = wetAsphalt();
+    if (e.build) { res.group = new THREE.Group(); res.group.name = 'env:' + id; e.build(res.group); }
+    envCache.set(id, res);
+    trimEnvCache();
+    return res;
   }
+  function releaseEnv(id) {
+    const res = envCache.get(id);
+    if (!res) return;
+    envCache.delete(id);
+    res.target.dispose();
+    res.bg.dispose();
+    if (res.floorMap) res.floorMap.dispose();
+    if (res.group) { res.group.removeFromParent(); disposeGroup(res.group); }
+  }
+  function trimEnvCache() {
+    for (const id of [...envCache.keys()]) {
+      if (envCache.size <= ENV_KEEP + ENV_PINNED.size) break;
+      if (id !== state.env && !ENV_PINNED.has(id)) releaseEnv(id);
+    }
+  }
+  function envTexture(id) { return envResources(id).target.texture; }   // used by the thumbnail studio
 
   // Floor: glossy disc fading out to the backdrop, a light pool and a contact-shadow blob.
   const floor = new THREE.Mesh(
@@ -251,6 +757,11 @@
   );
   floor.receiveShadow = true;
   floor.renderOrder = 0;
+  // Beneath a reflective floor: an unlit underlay below the mirrored vehicle, so the reflection has
+  // something to sit in instead of the backdrop showing through.
+  const under = new THREE.Mesh(new THREE.CircleGeometry(300, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  under.position.y = -7;
+  under.visible = false;
 
   const pool = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
@@ -272,49 +783,204 @@
   );
   blob.position.y = 0.008;
   blob.renderOrder = 2;
-  scene.add(floor, pool, blob);
+  scene.add(floor, under, pool, blob);
 
-  function setEnv(id) {
+  const KEY_POS = new THREE.Vector3(5, 9, 6), RIM_POS = new THREE.Vector3(-6, 4, -7);
+  let reflectOn = store.get('reflect', true) !== false;
+  state.lightRot = +store.get('lightRot', 0) || 0;
+
+  // Applies an environment to the live scene. `persist: false` is used for preview renders.
+  function applyEnv(id, { persist = true } = {}) {
     if (!ENVS[id]) id = 'studio';
     const e = ENVS[id];
+    const prev = state.env;
     state.env = id;
-    store.set('env', id);
-    scene.environment = envTexture(id);
+    const res = envResources(id);
+    if (persist) store.set('env', id);
+    envRoot.clear();
+    if (res.group) envRoot.add(res.group);
+    scene.environment = res.target.texture;
     scene.environmentIntensity = e.env;
-    scene.background = bgTextures[id] || (bgTextures[id] = gradientBackground(e.stops));
-    floor.material.color.setHex(e.floor);
-    floor.material.roughness = e.rough;
-    pool.material.color.setHex(e.pool);
-    pool.material.opacity = e.poolOp;
+    scene.background = res.bg;
+    scene.fog = res.fog || null;
+    const f = e.floor;
+    if (f) {
+      floor.material.color.setHex(f.color);
+      floor.material.roughness = f.rough;
+      floor.material.metalness = f.metal || 0;
+      floor.material.envMapIntensity = f.envI != null ? f.envI : 1;
+      floor.material.map = res.floorMap || null;
+      floor.material.needsUpdate = true;
+      under.material.color.setHex(f.under != null ? f.under : f.color);
+    }
+    pool.material.color.setHex(e.pool || 0xffffff);
+    pool.material.opacity = e.poolOp || 0;
     keyLight.color.setHex(e.key[0]); keyLight.intensity = e.key[1];
     rimLight.color.setHex(e.rim[0]); rimLight.intensity = e.rim[1];
+    if (e.keyPos) keyLight.position.fromArray(e.keyPos).normalize().multiplyScalar(14); else keyLight.position.copy(KEY_POS);
+    rimLight.position.copy(e.rimPos ? new THREE.Vector3(...e.rimPos) : RIM_POS);
+    renderer.toneMappingExposure = state.exposure * (e.exposure || 1);
+    applyLightRotation();
     applyFloorVisibility();
+    if (persist && prev !== id) trimEnvCache();
+  }
+  function setEnv(id) {
+    applyEnv(id);
+    const e = ENVS[state.env];
     document.body.classList.toggle('light-env', !!e.light);    // dark HUD text on bright backdrops
+    document.body.classList.toggle('loc-env', e.group === 'Location');   // busy backdrops: a soft scrim behind the HUD
     document.querySelectorAll('.env').forEach(b => {
-      const active = b.dataset.env === id;
+      const active = b.dataset.env === state.env;
       b.classList.toggle('active', active);
       b.setAttribute('aria-checked', String(active));
+      b.tabIndex = active ? 0 : -1;
     });
+    const nm = $('#env-name'); if (nm) nm.textContent = e.label;
+    syncReflectUI();
+    if (state.mode === 'viewer' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      canvas.classList.remove('swap'); void canvas.offsetWidth; canvas.classList.add('swap');
+    }
     invalidate();
   }
+  function cycleEnv(dir) {
+    const i = ENV_ORDER.indexOf(state.env);
+    const id = ENV_ORDER[(i + dir + ENV_ORDER.length) % ENV_ORDER.length];
+    setEnv(id);
+    toast(ENVS[id].label);
+    const b = document.querySelector(`.env[data-env="${id}"]`);
+    if (b) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function applyLightRotation() {
+    const t = rad(state.lightRot);
+    lightRig.rotation.y = t;
+    envRoot.rotation.y = t;
+    floor.rotation.y = t;
+    scene.environmentRotation.set(0, t, 0);
+    scene.backgroundRotation.set(0, t, 0);
+    renderer.shadowMap.needsUpdate = true;
+    invalidate();
+  }
+  function setLightRotation(deg) {
+    state.lightRot = ((Math.round(deg) % 360) + 360) % 360;
+    store.set('lightRot', state.lightRot);
+    applyLightRotation();
+    const out = $('#light-rot-out'); if (out) out.textContent = `${state.lightRot}°`;
+    const inp = $('#light-rot'); if (inp && +inp.value !== state.lightRot) inp.value = state.lightRot;
+  }
+
+  // Mirrored copy of the vehicle under a semi-transparent floor: an exact, cheap planar reflection
+  // (shares geometry and materials, so paint and wireframe changes show in it too). Animated
+  // models are skipped (a static copy would not follow the animation).
+  function reflectStrength() {
+    const f = ENVS[state.env].floor;
+    return f && f.reflect && reflectOn && state.floor ? f.reflect : 0;
+  }
+  function updateMirror() {
+    if (mirror) { scene.remove(mirror); mirror = null; }
+    const k = state.pivot && !state.mixer ? reflectStrength() : 0;
+    floor.material.opacity = 1 - k;
+    under.visible = k > 0 && floor.visible;
+    if (k > 0) {
+      mirror = new THREE.Group();
+      mirror.name = 'reflection';
+      const copy = state.pivot.clone(true);
+      copy.traverse(o => { o.castShadow = false; o.receiveShadow = false; });
+      mirror.add(copy);
+      mirror.scale.y = -1;
+      scene.add(mirror);
+    }
+    invalidate();
+  }
+  function syncReflectUI() {
+    const chk = $('#chk-reflect');
+    if (!chk) return;
+    const f = ENVS[state.env].floor;
+    const can = !!(f && f.reflect);
+    chk.checked = reflectOn;
+    chk.disabled = !can;
+    chk.closest('.row').classList.toggle('disabled', !can);
+    const d = $('#reflect-desc');
+    if (d) d.textContent = !can ? 'Not available in this environment' : state.mixer ? 'Not shown for animated models' : 'Mirror-like reflection on the floor';
+  }
+  function setReflect(on) { reflectOn = on; store.set('reflect', on); updateMirror(); syncReflectUI(); }
 
   function applyFloorVisibility() {
     const on = state.floor;
-    floor.visible = on;
+    const e = ENVS[state.env];
+    floor.visible = on && !!e.floor;
     blob.visible = on;
-    pool.visible = on && ENVS[state.env].poolOp > 0;
+    pool.visible = on && !!e.floor && (e.poolOp || 0) > 0;
     keyLight.castShadow = on;
     renderer.shadowMap.needsUpdate = true;
+    updateMirror();
     invalidate();
   }
 
   function setExposure(v) {
     state.exposure = v;
-    renderer.toneMappingExposure = v;
+    renderer.toneMappingExposure = v * (ENVS[state.env] && ENVS[state.env].exposure || 1);
     $('#exposure').value = v;
     $('#exposure-out').textContent = v.toFixed(1);
     store.set('exposure', v);
     invalidate();
+  }
+
+  /* --- environment previews (filmstrip) ---------------------------------------
+   * Each preview is a small render of the actual environment with the current vehicle, made once
+   * per session in idle time, one environment at a time; environments that are not in use are
+   * released again right after. */
+  const envPreviews = {};
+  const previewCam = new THREE.PerspectiveCamera(30, 16 / 10, 0.05, 400);
+  function renderEnvPreview(id, W = 192, H = 120) {
+    const keepEnv = state.env, keepSize = renderer.getSize(new THREE.Vector2()), keepPR = renderer.getPixelRatio();
+    const wasCached = envCache.has(id);
+    try {
+      applyEnv(id, { persist: false });
+      const s = state.size, d = Math.max(4, 0.5 * Math.hypot(s.x, s.y, s.z) / Math.sin(rad(previewCam.fov) / 2) * 1.08);
+      const az = rad(38) + rad(state.lightRot), el = rad(10);
+      previewCam.position.set(Math.sin(az) * Math.cos(el) * d, s.y * 0.45 + Math.sin(el) * d, Math.cos(az) * Math.cos(el) * d);
+      previewCam.lookAt(0, s.y * 0.42, 0);
+      previewCam.aspect = W / H; previewCam.updateProjectionMatrix();
+      renderer.setPixelRatio(1);
+      renderer.setSize(W * 2, H * 2, false);
+      renderer.shadowMap.needsUpdate = true;
+      renderer.render(scene, previewCam);
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      const g = c.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(canvas, 0, 0, W * 2, H * 2, 0, 0, W, H);
+      return c.toDataURL('image/jpeg', 0.84);
+    } finally {
+      applyEnv(keepEnv, { persist: false });
+      if (!wasCached && id !== keepEnv && !ENV_PINNED.has(id)) releaseEnv(id);
+      renderer.setPixelRatio(keepPR);
+      renderer.setSize(keepSize.x, keepSize.y, false);
+      renderer.shadowMap.needsUpdate = true;
+      renderer.render(scene, camera);
+      invalidate();
+    }
+  }
+  let previewJob = null;
+  function schedulePreviews() {
+    if (previewJob || REGEN || !state.pivot || state.mode !== 'viewer') return;
+    const todo = ENV_ORDER.filter(id => !envPreviews[id]);
+    if (!todo.length) return;
+    const idle = window.requestIdleCallback || (fn => setTimeout(fn, 120));
+    const next = () => {
+      previewJob = null;
+      const panelOpen = !$('#panel').classList.contains('closed');
+      if (!todo.length || !state.pivot || state.mode !== 'viewer' || !panelOpen || tween) { if (todo.length) setTimeout(schedulePreviews, 1500); return; }
+      const id = todo.shift();
+      try {
+        envPreviews[id] = renderEnvPreview(id);
+        const img = document.querySelector(`.env[data-env="${id}"] .env-img`);
+        if (img) { img.style.backgroundImage = `url("${envPreviews[id]}")`; img.classList.add('ready'); }
+      } catch (err) { console.warn('[autosphere] environment preview failed:', id, err); }
+      previewJob = idle(next, { timeout: 1200 });
+    };
+    previewJob = idle(next, { timeout: 1200 });
   }
 
   /* ---------------------------------------------------------
@@ -524,6 +1190,7 @@
   function installModel(entry, root, bytes, ms, clips = []) {
     // --- remove the previous vehicle -----------------------------------
     stopAnimation();
+    if (mirror) { scene.remove(mirror); mirror = null; }          // shares the old model's geometry
     if (state.pivot) { scene.remove(state.pivot); disposeObject(state.pivot); state.pivot = null; }
 
     // --- clean up the imported scene -----------------------------------
@@ -593,6 +1260,8 @@
     state.flipped = !!entry.flip;
     pivot.rotation.y = state.flipped ? Math.PI : 0;
     scene.add(pivot);
+    updateMirror();
+    syncReflectUI();
 
     // --- ground blob + shadow frustum ------------------------------------
     blob.scale.set(state.size.x * 1.25 + 0.4, 1, state.size.z * 1.12 + 0.4);
@@ -632,6 +1301,7 @@
 
     pushRecent(entry.file);
     canvas.classList.remove('swap'); void canvas.offsetWidth; canvas.classList.add('swap');   // soft fade-in for every model change
+    setTimeout(schedulePreviews, 900);
   }
 
   /* --- thumbnails --------------------------------------------------------------
@@ -731,13 +1401,14 @@
 
   function renderThumb(W = THUMB_W, H = THUMB_H) {
     if (!state.pivot) return null;
-    const hide = [floor, pool, envRoot, mirror].filter(Boolean);
+    const hide = [floor, under, pool, envRoot, mirror].filter(Boolean);
     const keepVis = hide.map(o => o.visible);
     const keep = {
       bg: scene.background, env: scene.environment, envI: scene.environmentIntensity, fog: scene.fog,
       key: [keyLight.color.getHex(), keyLight.intensity], rim: [rimLight.color.getHex(), rimLight.intensity],
       exp: renderer.toneMappingExposure, pr: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()),
-      blob: blob.visible, blobOp: blob.material.opacity, rig: lightRig.rotation.y
+      blob: blob.visible, blobOp: blob.material.opacity, rig: lightRig.rotation.y,
+      keyPos: keyLight.position.clone(), rimPos: rimLight.position.clone(), envRot: scene.environmentRotation.y
     };
     try {
       hide.forEach(o => { o.visible = false; });
@@ -750,6 +1421,8 @@
       keyLight.color.setHex(THUMB_LIGHT.key[0]); keyLight.intensity = THUMB_LIGHT.key[1];
       rimLight.color.setHex(THUMB_LIGHT.rim[0]); rimLight.intensity = THUMB_LIGHT.rim[1];
       lightRig.rotation.y = 0;
+      keyLight.position.copy(KEY_POS); rimLight.position.copy(RIM_POS);
+      scene.environmentRotation.set(0, 0, 0);
       renderer.toneMappingExposure = THUMB_LIGHT.exposure;
       renderer.setPixelRatio(1);
       renderer.setSize(W * THUMB_SS, H * THUMB_SS, false);
@@ -788,6 +1461,8 @@
       keyLight.color.setHex(keep.key[0]); keyLight.intensity = keep.key[1];
       rimLight.color.setHex(keep.rim[0]); rimLight.intensity = keep.rim[1];
       lightRig.rotation.y = keep.rig;
+      keyLight.position.copy(keep.keyPos); rimLight.position.copy(keep.rimPos);
+      scene.environmentRotation.set(0, keep.envRot, 0);
       renderer.toneMappingExposure = keep.exp;
       renderer.setPixelRatio(keep.pr);
       renderer.setSize(keep.size.x, keep.size.y, false);
@@ -1595,18 +2270,53 @@
   }
 
   /* --- panel & toolbar -------------------------------------------------- */
+  // Environment filmstrip: rendered previews (placeholders until they are ready), radio semantics,
+  // arrow keys move and select, grouped into studio rooms and locations.
   function buildEnvGrid() {
     const host = $('#env-grid');
-    Object.entries(ENVS).forEach(([id, e]) => {
+    let group = null;
+    ENV_ORDER.forEach(id => {
+      const e = ENVS[id];
+      if (e.group !== group) {
+        group = e.group;
+        const g = document.createElement('span'); g.className = 'env-group'; g.textContent = group === 'Studio' ? 'Studios' : 'Locations';
+        g.setAttribute('aria-hidden', 'true');
+        host.appendChild(g);
+      }
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'env'; b.dataset.env = id; b.textContent = e.label;
+      b.type = 'button'; b.className = 'env'; b.dataset.env = id;
       b.setAttribute('role', 'radio');
       b.setAttribute('aria-checked', String(id === state.env));
-      b.style.background = `radial-gradient(ellipse at 50% 30%, ${e.stops[0]}, ${e.stops[1]} 60%, ${e.stops[2]})`;
-      if (e.light) b.style.color = '#191B1D';
+      b.tabIndex = id === state.env ? 0 : -1;
+      b.title = e.label;
+      const img = document.createElement('span'); img.className = 'env-img';
+      img.style.background = e.accent ? `${e.accent} bottom / 100% 3px no-repeat, linear-gradient(170deg, ${e.swatch[0]}, ${e.swatch[1]})` : `linear-gradient(170deg, ${e.swatch[0]}, ${e.swatch[1]})`;
+      if (envPreviews[id]) { img.style.backgroundImage = `url("${envPreviews[id]}")`; img.classList.add('ready'); }
+      const lb = document.createElement('span'); lb.className = 'env-label'; lb.textContent = e.label;
+      b.append(img, lb);
       b.addEventListener('click', () => setEnv(id));
       host.appendChild(b);
     });
+    host.addEventListener('keydown', ev => {
+      const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+      if (ev.key in keys || ev.key === 'Home' || ev.key === 'End') {
+        ev.preventDefault(); ev.stopPropagation();
+        const i = ENV_ORDER.indexOf(state.env);
+        const id = ev.key === 'Home' ? ENV_ORDER[0] : ev.key === 'End' ? ENV_ORDER[ENV_ORDER.length - 1] : ENV_ORDER[(i + keys[ev.key] + ENV_ORDER.length) % ENV_ORDER.length];
+        setEnv(id);
+        const btn = host.querySelector(`.env[data-env="${id}"]`);
+        btn.focus(); btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
+    const scrollBy = dir => host.scrollBy({ left: dir * host.clientWidth * 0.8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    $('#env-prev').addEventListener('click', () => scrollBy(-1));
+    $('#env-next').addEventListener('click', () => scrollBy(1));
+    const lr = $('#light-rot');
+    lr.value = state.lightRot;
+    $('#light-rot-out').textContent = `${state.lightRot}°`;
+    lr.addEventListener('input', () => setLightRotation(+lr.value));
+    $('#light-rot-reset').addEventListener('click', () => setLightRotation(0));
+    $('#chk-reflect').addEventListener('change', ev => setReflect(ev.target.checked));
   }
 
   function initPanelTabs() {
@@ -1677,6 +2387,7 @@
     $('#btn-panel').setAttribute('aria-pressed', String(open));
     $('#btn-panel').setAttribute('aria-expanded', String(open));
     if (persist) store.set('panel', open);
+    if (open) setTimeout(schedulePreviews, 400);
   }
   function togglePanel() { setPanelOpen($('#panel').classList.contains('closed')); }
 
@@ -1761,6 +2472,7 @@
     state.flipped = !state.flipped;
     state.pivot.rotation.y = state.flipped ? Math.PI : 0;
     renderer.shadowMap.needsUpdate = true;
+    updateMirror();
     invalidate();
   });
   $('#views').addEventListener('click', e => { const b = e.target.closest('button[data-view]'); if (b) setView(b.dataset.view); });
@@ -1793,6 +2505,7 @@
     else if (k === 'l') { if (state.entry) toggleFav(state.entry.file); }
     else if (k === 't') toggleTheme();
     else if (k === 'u') setUnits(units === 'metric' ? 'imperial' : 'metric');
+    else if (k === 'e') cycleEnv(e.shiftKey ? -1 : 1);
     else if (k === 'arrowright') step(1);
     else if (k === 'arrowleft') step(-1);
     else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { setAutoRotate(!state.autoRotate); e.preventDefault(); }
@@ -2361,7 +3074,7 @@
   window.__showroom = {
     THREE, renderer, scene, camera, controls, state, VEHICLES, home,
     load: file => { if (state.mode !== 'viewer') { state.mode = 'viewer'; document.body.classList.replace('mode-home', 'mode-viewer'); resize(); } return loadVehicle(VEHICLES.find(v => v.file === file)); },
-    go, route, setEnv, setView, setUnits, runSpecCheck, SPECS, specNum, applyPaint, resetPaint, captureThumb, renderThumb, regenOne, thumbStem, thumbsManifest,
+    go, route, setEnv, cycleEnv, setLightRotation, setReflect, renderEnvPreview, envCache, envPreviews, ENVS, setView, setUnits, runSpecCheck, SPECS, specNum, applyPaint, resetPaint, captureThumb, renderThumb, regenOne, thumbStem, thumbsManifest,
     memory: () => ({ ...renderer.info.memory })
   };
   window.__autosphere = window.__showroom;

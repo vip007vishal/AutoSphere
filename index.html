@@ -288,8 +288,27 @@
         <!-- STUDIO TAB -->
         <section class="panel-section active" data-section="studio">
           <div class="ctrl-group">
-            <h3 class="ctrl-label">Environment</h3>
-            <div id="env-grid" class="env-grid" role="radiogroup" aria-label="3D Studio Environment"></div>
+            <div class="ctrl-row-head">
+              <h3 class="ctrl-label" id="env-heading">Environment</h3>
+              <div class="env-nav">
+                <span id="env-name" class="env-name" aria-live="polite"></span>
+                <button id="env-prev" class="icon-btn btn-xs" type="button" aria-label="Scroll environments left" tabindex="-1"><svg class="ico"><use href="#i-chev-l"/></svg></button>
+                <button id="env-next" class="icon-btn btn-xs" type="button" aria-label="Scroll environments right" tabindex="-1"><svg class="ico"><use href="#i-chev-r"/></svg></button>
+              </div>
+            </div>
+            <div id="env-grid" class="env-strip" role="radiogroup" aria-labelledby="env-heading"></div>
+            <p class="hint-sm"><kbd>E</kbd> / <kbd>Shift</kbd>+<kbd>E</kbd> cycles environments</p>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-row-head">
+              <label for="light-rot" class="ctrl-label">Light direction</label>
+              <div class="ctrl-val-wrap">
+                <output id="light-rot-out" for="light-rot">0°</output>
+                <button id="light-rot-reset" class="btn-link" type="button" title="Reset light direction">Reset</button>
+              </div>
+            </div>
+            <input id="light-rot" type="range" min="0" max="355" step="5" value="0">
           </div>
 
           <div class="ctrl-group">
@@ -310,6 +329,14 @@
                 <small class="check-desc">Ground plane and contact shadow</small>
               </span>
               <input id="chk-floor" type="checkbox" checked>
+              <i class="switch" aria-hidden="true"></i>
+            </label>
+            <label class="row check">
+              <span class="check-copy">
+                <span class="check-title">Floor reflections</span>
+                <small class="check-desc" id="reflect-desc">Mirror-like reflection on the floor</small>
+              </span>
+              <input id="chk-reflect" type="checkbox" checked>
               <i class="switch" aria-hidden="true"></i>
             </label>
           </div>
@@ -433,6 +460,7 @@
           <li><span><kbd>L</kbd></span>Favourite vehicle</li>
           <li><span><kbd>T</kbd></span>Toggle Light / Dark</li>
           <li><span><kbd>U</kbd></span>Metric / Imperial units</li>
+          <li><span><kbd>E</kbd> <kbd>⇧E</kbd></span>Next / previous environment</li>
           <li><span><kbd>/</kbd></span>Search</li>
           <li><span><kbd>Esc</kbd></span>Close overlay / Catalogue</li>
         </ul>
