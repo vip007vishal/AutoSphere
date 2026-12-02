@@ -1727,9 +1727,6 @@
       host.replaceChildren(...out); return;
     }
     if (s.basis === 'fictional') {
-      const perf0 = mk('div', 'spec-perf');
-      perfFour(s).forEach(([k]) => { const t = mk('div', 'perf-tile is-missing'); t.append(mk('span', 'perf-label', k), valNode(null, NA)); perf0.appendChild(t); });
-      out.push(perf0);
       out.push(mk('p', 'spec-note', BASIS.fictional[1] + (s.note ? ' ' + s.note : '')));
       host.replaceChildren(...out); return;
     }
@@ -1745,14 +1742,18 @@
     const pubPower = [['PS', s.power_ps], ['hp', s.power_hp], ['kW', s.power_kw]].filter(([, v]) => v != null).map(([u, v]) => `${qual(s.power_q)}${nf(v)} ${u}`);
     const powerFoot = p && p.conv ? `Published: ${pubPower.join(' · ')}`
       : [pubPower.filter(x => !x.endsWith(' ' + (p && p.u))).join(' · '), s.power_rpm ? `at ${nf(s.power_rpm)} rpm` : ''].filter(Boolean).join(' · ');
-    const perf = mk('div', 'spec-perf');
-    perf.append(
-      tile('Power', p, powerFoot),
-      tile('Torque', torqueVal(s), s.torque_rpm ? `at ${s.torque_rpm} rpm` : ''),
-      tile(acc ? acc.label : (units === 'imperial' ? '0–60 mph' : '0–100 km/h'), acc),
-      tile('Top speed', topVal(s), s.top_note || '')
-    );
-    out.push(perf);
+    const tq = torqueVal(s), tp = topVal(s);
+    const tiles = [
+      p && tile('Power', p, powerFoot),
+      tq && tile('Torque', tq, s.torque_rpm ? `at ${s.torque_rpm} rpm` : ''),
+      acc && tile(acc.label, acc),
+      tp && tile('Top speed', tp, s.top_note || '')
+    ].filter(Boolean);
+    if (tiles.length) {                            // unpublished figures are left out, not shown as placeholders
+      const perf = mk('div', 'spec-perf');
+      perf.append(...tiles);
+      out.push(perf);
+    }
     if (s.power_note) out.push(mk('p', 'spec-note small', s.power_note));
 
     // Powertrain
@@ -1807,8 +1808,8 @@
     host.replaceChildren(...out);
   }
 
-  // The four headline figures, in a fixed order, for every vehicle. A figure the manufacturer has not published is
-  // shown as a dash (with the reason as its tooltip / screen-reader text) - never estimated.
+  // The four headline figures in a fixed order, each null when not published. Callers show only the ones that exist:
+  // a missing figure is left out of the display entirely (never a dash or placeholder, never estimated).
   function perfFour(s) {
     const real = !!s && s.basis !== 'fictional';
     const acc = real ? accelVal(s) : null;
@@ -1823,24 +1824,17 @@
     const dl = $('#hud-specs');
     if (!dl) return;
     const s = specOf(state.entry);
-    const why = s && s.basis === 'fictional' ? NA : NP;
-    dl.hidden = !state.entry;
-    dl.classList.toggle('nodata', !perfFour(s).some(([, o]) => o));
-    dl.replaceChildren(...perfFour(s).map(([k, o]) => {
+    const items = perfFour(s).filter(([, o]) => o);
+    dl.hidden = !items.length;
+    dl.replaceChildren(...items.map(([k, o]) => {
       const d = mk('div');
-      const dd = mk('dd');
-      if (o) dd.appendChild(valNode(o));
-      else {
-        const n = mk('span', 'sv none'); n.title = why;
-        n.append(mk('b', null, '—'), mk('span', 'vh', why));
-        dd.appendChild(n);
-      }
+      const dd = mk('dd'); dd.appendChild(valNode(o));
       d.append(mk('dt', null, k), dd);
       return d;
     }));
-    const note = $('#hud-basis');
+    const note = $('#hud-basis');                 // says where the shown figures come from, so only with figures
     if (note) {
-      const b = s && s.basis && s.basis !== 'official' && BASIS[s.basis];
+      const b = items.length && s && s.basis && s.basis !== 'official' && BASIS[s.basis];
       note.hidden = !b;
       if (b) { note.textContent = b[0]; note.title = b[1]; }
     }
@@ -2828,13 +2822,6 @@
     meta.appendChild(tag);
     info.append(mk, nm, meta);
     const brief = cardSpecs(v);
-    if (!brief.length) {
-      const sl = document.createElement('span'); sl.className = 'card-spec none';
-      const fic = specOf(v) && specOf(v).basis === 'fictional';
-      sl.textContent = fic ? 'Design study' : 'Specs not published';
-      sl.title = fic ? NA : NP;
-      info.appendChild(sl);
-    }
     if (brief.length) {
       const sl = document.createElement('span'); sl.className = 'card-spec';
       sl.textContent = brief.map(x => x[1]).join('  ·  ');

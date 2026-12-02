@@ -37,7 +37,7 @@ The `.glb` files are tracked with Git LFS (see `.gitattributes`).
 - **Collection index** — a text-led category strip (live counts from the manifest). On narrow screens, the **Directory** button opens every category as a list. Search, category and sort combine.
 - **Sort** — Collection order; identity (year, make, model); performance (power, torque, top speed, 0–100 km/h, weight, displacement). Vehicles without a published figure are listed after those that have one, never as zero. The choice is remembered.
 - **Model tab** — identity, performance overview, powertrain, transmission and chassis, sources. The 3D asset statistics (triangles, meshes, file size…) sit separately in a secondary group. The **Metric / Imperial** switch converts for display; converted values are marked `≈`.
-- **Viewer header** — every vehicle shows the same four headline figures (power, torque, 0–100 km/h, top speed). A figure the manufacturer has not published is shown as a dash with the reason in its tooltip, never estimated; non-factory records (concept, race, base-model…) carry a caption.
+- **Viewer header** — shows whichever of the four headline figures (power, torque, 0–100 km/h, top speed) the manufacturer has published for that vehicle, and nothing for the rest; a vehicle with none shows no figures at all. Non-factory records (concept, race, base-model…) carry a caption. Nothing is ever estimated.
 - **Studio tab** — 13 environments in a filmstrip, light direction, exposure, camera orbit (90° / 180°), lens (field of view), auto-rotate speed, floor shadows, floor reflections.
 
 | Key | Action | Key | Action |

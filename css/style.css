@@ -1935,8 +1935,6 @@ input[type="range"] {
   gap: 6px 22px;
   margin-top: 12px;
 }
-.hud-specs .sv.none b { font-weight: 400; opacity: 0.45; }
-.hud-specs.nodata { opacity: 0.8; }
 .hud-basis {
   margin-top: 8px;
   font-family: var(--font-mono);
@@ -1946,7 +1944,6 @@ input[type="range"] {
   color: rgba(241, 242, 240, 0.6);
 }
 body.light-env .hud-basis { color: #858A90; }
-.vh { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .hud-specs > div { display: grid; gap: 1px; }
 .hud-specs dt {
   font-family: var(--font-mono);
@@ -1975,7 +1972,6 @@ body.light-env .hud-specs .sv i { color: #60646A; }
 .fspec .sv i { font-style: normal; font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
 
 /* Card spec line */
-.card-spec.none { color: var(--muted); font-style: normal; opacity: 0.85; }
 .card-spec {
   font-family: var(--font-mono);
   font-size: 11px;
