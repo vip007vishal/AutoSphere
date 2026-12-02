@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>MOTORATLAS — Every Car. Every Detail. Every Dimension.</title>
-  <meta name="description" content="MotorAtlas is a digital automotive library where users can discover vehicles and inspect detailed 3D models.">
+  <title>AUTOSPHERE — An immersive automotive collection</title>
+  <meta name="description" content="AUTOSPHERE is an immersive automotive collection: browse 185 vehicles, read their specifications and inspect every one as an interactive 3D model. Every Machine. Every Era. Every Detail.">
   <meta name="theme-color" content="#F5F5F2">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23191B1D' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 15.5V13l2-4.2A2 2 0 0 1 6.8 7.6h10.4a2 2 0 0 1 1.8 1.2L21 13v2.5M3 15.5h18M3 15.5v2h3v-2m12 0v2h3v-2'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23191B1D' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='16' cy='16' r='13'/%3E%3Cpath d='M5.6 19.4c0-1.2.8-2 2-2.3l3.3-.8 3.2-2.5c.6-.4 1.3-.7 2-.7h3.5c.9 0 1.8.4 2.4 1.1l1.9 2.1 3 .6c1.1.2 1.8 1.1 1.8 2.1v.4Z'/%3E%3Ccircle cx='10.6' cy='19.6' r='1.6'/%3E%3Ccircle cx='21.4' cy='19.6' r='1.6'/%3E%3C/svg%3E">
   <!-- Prevent theme flash before first paint -->
   <script>
     try {
@@ -24,6 +24,7 @@
 <!-- Shared monochrome outline SVG icons -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
+    <symbol id="i-logo" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" stroke-width="1.2"/><path d="M5.6 19.4c0-1.2.8-2 2-2.3l3.3-.8 3.2-2.5c.6-.4 1.3-.7 2-.7h3.5c.9 0 1.8.4 2.4 1.1l1.9 2.1 3 .6c1.1.2 1.8 1.1 1.8 2.1v.4Z"/><circle cx="10.6" cy="19.6" r="1.6"/><circle cx="21.4" cy="19.6" r="1.6"/></symbol>
     <symbol id="i-car" viewBox="0 0 24 24"><path d="M3 15.5V13l2-4.2A2 2 0 0 1 6.8 7.6h10.4a2 2 0 0 1 1.8 1.2L21 13v2.5M3 15.5h18M3 15.5v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
     <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1Z"/></symbol>
@@ -50,12 +51,12 @@
   </defs>
 </svg>
 
-<!-- ===================== HOME: MOTORATLAS CATALOGUE ===================== -->
+<!-- ===================== HOME: AUTOSPHERE CATALOGUE ===================== -->
 <div id="home" class="home">
   <header class="home-top">
-    <a class="brand" href="#home" aria-label="MotorAtlas home">
-      <span class="brand-mark" aria-hidden="true"><svg class="ico"><use href="#i-car"/></svg></span>
-      <span class="brand-word">MOTORATLAS</span>
+    <a class="brand" href="#home" aria-label="AUTOSPHERE home">
+      <span class="brand-mark" aria-hidden="true"><svg class="ico logo"><use href="#i-logo"/></svg></span>
+      <span class="brand-word"><b>AUTO</b>SPHERE</span>
     </a>
 
     <nav class="home-nav" aria-label="Primary">
@@ -94,9 +95,9 @@
 
   <section class="hero" aria-labelledby="hero-heading">
     <div class="hero-copy">
-      <p class="eyebrow">THE AUTOMOTIVE COLLECTION</p>
+      <p class="eyebrow">AUTOSPHERE · An immersive automotive collection</p>
       <h1 id="hero-heading">Explore the world of automobiles.</h1>
-      <p class="lead">Discover iconic vehicles, examine their proportions and inspect every detail through interactive 3D models. Every Car. Every Detail. Every Dimension.</p>
+      <p class="lead">An international archive of hypercars, race cars, classics, trucks and motorcycles — each one documented with its specifications and open for inspection in interactive 3D. Every Machine. Every Era. Every Detail.</p>
       <div class="hero-actions">
         <button id="hero-go" class="btn-primary" type="button">
           <span>Explore Collection</span>
@@ -176,7 +177,7 @@
   </div>
 
   <footer class="home-foot">
-    <span class="foot-brand">MOTORATLAS · Every Car. Every Detail. Every Dimension.</span>
+    <span class="foot-brand"><b>AUTO</b>SPHERE · Every Machine. Every Era. Every Detail.</span>
     <span class="muted">Drag to orbit · Scroll to zoom · Press <kbd>/</kbd> to search</span>
   </footer>
 </div>
@@ -188,9 +189,9 @@
     <header class="side-head">
       <div class="side-brand-row">
         <button id="btn-home" class="brand-btn" type="button" title="Return to catalogue (Esc)">
-          <span class="brand-mark" aria-hidden="true"><svg class="ico"><use href="#i-car"/></svg></span>
+          <span class="brand-mark" aria-hidden="true"><svg class="ico logo"><use href="#i-logo"/></svg></span>
           <span class="brand-stack">
-            <b class="brand-title">MOTORATLAS</b>
+            <span class="brand-title"><b>AUTO</b>SPHERE</span>
             <small>Collection Library</small>
           </span>
         </button>

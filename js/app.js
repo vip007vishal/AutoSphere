@@ -1,5 +1,5 @@
 /* ===========================================================
-   Vehicle Showroom – viewer logic
+   AUTOSPHERE – catalogue & 3D studio logic
    Plain JS + three.js (vendored in lib/three.bundle.js).
 
    Two modes:
@@ -397,7 +397,7 @@
     $('#loader-title').textContent = `Couldn't load ${entry.make} ${entry.name}`;
     $('#loader-sub').textContent = err.message || String(err);
     $('#loader-actions').hidden = false;
-    console.error('[showroom]', entry.file, err);
+    console.error('[autosphere]', entry.file, err);
   }
 
   async function loadVehicle(entry) {
@@ -661,7 +661,7 @@
       if (!REGEN) store.set('thumbs', runtimeThumbs);   // only runtime-captured ones; built-ins already ship in thumbs.js
       setThumb(entry.file, url);
       return url;
-    } catch (err) { console.warn('[showroom] thumbnail skipped', err); return null; }
+    } catch (err) { console.warn('[autosphere] thumbnail skipped', err); return null; }
     finally {
       scene.background = bg;
       floor.visible = keep[0]; pool.visible = keep[1];
@@ -1006,7 +1006,7 @@
     const shown = visibleVehicles();
     const idx = shown.findIndex(v => v.file === entry.file);
     $('#hud-index').textContent = idx >= 0 ? `${idx + 1} / ${shown.length}` : `– / ${shown.length}`;
-    document.title = `${entry.make} ${entry.name} — MOTORATLAS`;
+    document.title = `${entry.make} ${entry.name} — AUTOSPHERE`;
     $('#btn-fav').setAttribute('aria-pressed', String(favs.has(entry.file)));
     listEl.querySelectorAll('.item.active').forEach(el => el.classList.remove('active'));
     const el = listEl.querySelector(`.item[data-file="${CSS.escape(entry.file)}"]`);
@@ -1478,7 +1478,7 @@
     state.mode = 'home';
     document.body.classList.add('mode-home');
     document.body.classList.remove('mode-viewer', 'side-open', 'ui-hidden');
-    document.title = 'MOTORATLAS — Every Car. Every Detail. Every Dimension.';
+    document.title = 'AUTOSPHERE — An immersive automotive collection';
     if (!home.built) { buildHomeChips(); renderHome(); home.built = true; }
     else if (home.dirty) renderHome();
     else homeGrid.querySelectorAll('.card.current').forEach(c => c.classList.remove('current'));

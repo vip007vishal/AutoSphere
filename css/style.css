@@ -1,5 +1,5 @@
 /* ===========================================================
-   MOTORATLAS — Design System & Complete Stylesheet
+   AUTOSPHERE — Design System & Complete Stylesheet
    Two coordinated themes: Light (#F5F5F2) & Dark (#111315)
    Typography: Manrope (headings), DM Sans (UI), IBM Plex Mono (specs)
    =========================================================== */
@@ -300,9 +300,6 @@ button:disabled {
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
   color: var(--text);
   flex: none;
 }
@@ -310,11 +307,15 @@ button:disabled {
 .brand-word,
 .brand-title {
   font-size: 14.5px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
+  font-weight: 400;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--text);
 }
+.brand-word b,
+.brand-title b,
+.foot-brand b { font-weight: 800; }
+.brand-mark .ico.logo { width: 22px; height: 22px; stroke-width: 1.5; }
 .brand-btn {
   display: flex;
   align-items: center;
