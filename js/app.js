@@ -1,0 +1,1558 @@
+/* ===========================================================
+   Vehicle Showroom – viewer logic
+   Plain JS + three.js (vendored in lib/three.bundle.js).
+
+   Two modes:
+     HOME    a gallery of every vehicle - pick one to step into the showroom
+     VIEWER  "free roam": orbit the vehicle and switch to any other one from the sidebar
+
+   Sections
+     1. Setup & helpers
+     2. Renderer, scene, lights, controls
+     3. Environments & floor
+     4. Loading models (http fetch  /  local folder)
+     5. Model pipeline (fit, orient, dispose, animation, thumbnails)
+     6. Camera views
+     7. Paint
+     8. Sidebar, toolbar, panel, keyboard
+     9. Home page & routing
+    10. Boot
+   =========================================================== */
+(() => {
+  'use strict';
+
+  /* ---------------------------------------------------------
+   * 1. Setup & helpers
+   * ------------------------------------------------------- */
+  const THREE = window.THREE;
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const rad = d => d * Math.PI / 180;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+
+  const CLASSES = window.VEHICLE_CLASSES;
+  const CLASS_BY_ID = Object.fromEntries(CLASSES.map(c => [c.id, c]));
+  const CLASS_ORDER = Object.fromEntries(CLASSES.map((c, i) => [c.id, i]));
+  // Class, then make, then year: lists group nicely no matter how the manifest is ordered.
+  const VEHICLES = [...window.VEHICLES].sort((a, b) =>
+    CLASS_ORDER[a.cls] - CLASS_ORDER[b.cls] || a.make.localeCompare(b.make) ||
+    (a.year || 0) - (b.year || 0) || a.name.localeCompare(b.name));
+  const IS_FILE = location.protocol === 'file:';
+  const REGEN = /[?&]regen\b/.test(location.search);   // ?regen -> ignore saved thumbnails (used to rebuild js/thumbs.js)
+
+  const store = {
+    get(key, fallback) { try { const v = localStorage.getItem('showroom.' + key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; } },
+    set(key, value)   { try { localStorage.setItem('showroom.' + key, JSON.stringify(value)); } catch { /* quota / disabled */ } }
+  };
+
+  // Colour themes (the palette itself lives in css/style.css; each theme also suggests a matching 3D environment).
+  const THEMES = [
+    { id: 'neon',     label: 'Neon Drift',       sub: 'Pink · violet · cyan', dots: ['#ff2e93', '#8a4dff', '#00d8ff'], env: 'showroom', meta: '#07041a' },
+    { id: 'solar',    label: 'Solar Flare',      sub: 'Crimson · orange · gold', dots: ['#ff2d55', '#ff6a1a', '#ffc21a'], env: 'sunset', meta: '#0c0705' },
+    { id: 'aurora',   label: 'Aurora',           sub: 'Lime · emerald · sky', dots: ['#a6ff4d', '#00e5a8', '#00b4ff'], env: 'showroom', meta: '#031210' },
+    { id: 'crimson',  label: 'Crimson Velocity', sub: 'Red · rose · blush', dots: ['#ff0f3f', '#ff3d6e', '#ff9ab2'], env: 'showroom', meta: '#0a0508' },
+    { id: 'daylight', label: 'Daylight',         sub: 'Light · indigo · pink', dots: ['#6a3df0', '#c23df0', '#ff3d81'], env: 'studio', meta: '#f1eeff' }
+  ];
+  const THEME_BY_ID = Object.fromEntries(THEMES.map(t => [t.id, t]));
+  const savedTheme = THEME_BY_ID[store.get('theme', 'neon')] ? store.get('theme', 'neon') : 'neon';
+
+  const favs = new Set(store.get('favs', []));            // favourite vehicles (file names)
+  let recent = store.get('recent', []);                    // most recently viewed, newest first
+
+  // Thumbnails: built-in ones ship in js/thumbs.js; any model without one is captured the first
+  // time it is viewed and remembered in localStorage.
+  const BUILTIN_THUMBS = REGEN ? {} : (window.THUMBS || {});
+  const runtimeThumbs = REGEN ? {} : store.get('thumbs', {});
+
+  const state = {
+    mode: 'home',               // 'home' | 'viewer'
+    entry: null,
+    theme: savedTheme,
+    env: store.get('env', THEME_BY_ID[savedTheme].env),
+    exposure: store.get('exposure', 1),
+    floor: store.get('floor', true),
+    autoRotate: store.get('autoRotate', true),
+    wire: false,
+    flipped: false,
+    view: 'three',
+    filter: 'all',
+    query: '',
+    localFiles: null,           // Map(lowercase file name -> File) when a folder was linked
+    pivot: null,                // Group holding the current vehicle
+    size: new THREE.Vector3(4.6, 1.3, 1.9), // size of the normalised vehicle
+    paint: [],                  // [{mat, color, map}]
+    paintHex: null,
+    thumbs: { ...runtimeThumbs, ...BUILTIN_THUMBS },
+    mixer: null,                // AnimationMixer for models that ship animations
+    stats: null,
+    last: null                  // debug info about the last load
+  };
+
+  /* ---------------------------------------------------------
+   * 2. Renderer, scene, lights, controls
+   * ------------------------------------------------------- */
+  const stage = $('#stage');
+  const canvas = $('#gl');
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;          // the vehicle never moves; refresh on demand
+  const MAX_ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 200);
+  camera.position.set(6, 2, 8);
+
+  const controls = new THREE.OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.07;
+  controls.maxPolarAngle = Math.PI * 0.495;       // never dip under the floor
+  controls.screenSpacePanning = true;
+  controls.zoomSpeed = 0.8;
+  controls.autoRotate = state.autoRotate;
+  controls.autoRotateSpeed = 1.4;
+
+  const keyLight = new THREE.DirectionalLight(0xffffff, 2);
+  keyLight.position.set(5, 9, 6);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(2048, 2048);
+  Object.assign(keyLight.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
+  keyLight.shadow.bias = -0.0004;
+  keyLight.shadow.normalBias = 0.03;
+  keyLight.shadow.radius = 4;
+  const rimLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  rimLight.position.set(-6, 4, -7);
+  scene.add(keyLight, rimLight);
+
+  // Render only when something changed (big models + laptops = happy GPU).
+  let needsRender = true;
+  const invalidate = () => { needsRender = true; };
+  controls.addEventListener('change', invalidate);
+
+  function resize() {
+    const r = stage.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(r.width, r.height, false);
+    camera.aspect = r.width / r.height;
+    camera.updateProjectionMatrix();
+    updateLimits();
+    invalidate();
+  }
+  new ResizeObserver(resize).observe(stage);
+
+  /* ---------------------------------------------------------
+   * 3. Environments & floor
+   * ------------------------------------------------------- */
+  function radialTexture(stops, { size = 256, srgb = true } = {}) {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const x = c.getContext('2d');
+    const g = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    stops.forEach(([t, col]) => g.addColorStop(t, col));
+    x.fillStyle = g;
+    x.fillRect(0, 0, size, size);
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  function gradientBackground(stops) {
+    const w = 512, h = 512;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    const g = x.createRadialGradient(w * 0.5, h * 0.42, 0, w * 0.5, h * 0.42, h * 0.78);
+    g.addColorStop(0, stops[0]);
+    g.addColorStop(0.55, stops[1]);
+    g.addColorStop(1, stops[2]);
+    x.fillStyle = g;
+    x.fillRect(0, 0, w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  // Emissive-box helper used to paint procedural light-panels into an environment map.
+  function lightBox(parent, [w, h, d], [x, y, z], color, intensity) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity) }));
+    m.position.set(x, y, z);
+    parent.add(m);
+  }
+
+  function buildShowroomEnv() {
+    const s = new THREE.Scene();
+    s.add(new THREE.Mesh(new THREE.BoxGeometry(34, 12, 34), new THREE.MeshBasicMaterial({ color: 0x07080c, side: THREE.BackSide })));
+    for (const x of [-6, -2, 2, 6]) lightBox(s, [0.7, 0.2, 20], [x, 5.7, 0], 0xffffff, 14);   // overhead strips
+    lightBox(s, [0.3, 3.2, 18], [-16.6, 3, 0], 0xffe3bd, 9);                                // warm left wall
+    lightBox(s, [0.3, 3.2, 18], [16.6, 3, 0], 0xbcd6ff, 9);                                 // cool right wall
+    lightBox(s, [14, 2, 0.3], [0, 3, -16.6], 0xffffff, 3);                                  // soft back wall
+    return s;
+  }
+
+  function buildSunsetEnv() {
+    const s = new THREE.Scene();
+    s.add(new THREE.Mesh(new THREE.SphereGeometry(60, 48, 24), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec3 vP; void main(){
+        float h = vP.y;
+        vec3 hor = vec3(2.4, 0.95, 0.38), zen = vec3(0.14, 0.2, 0.52), gnd = vec3(0.07, 0.04, 0.05);
+        vec3 c = h > 0.0 ? mix(hor, zen, pow(h, 0.45)) : mix(hor * 0.25, gnd, pow(-h, 0.4));
+        gl_FragColor = vec4(c, 1.0); }`
+    })));
+    const sun = new THREE.Mesh(new THREE.SphereGeometry(5, 24, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd29a).multiplyScalar(60) }));
+    sun.position.set(-34, 9, -34);
+    s.add(sun);
+    return s;
+  }
+
+  function buildNeonEnv() {
+    const s = new THREE.Scene();
+    s.add(new THREE.Mesh(new THREE.BoxGeometry(34, 12, 34), new THREE.MeshBasicMaterial({ color: 0x05030c, side: THREE.BackSide })));
+    lightBox(s, [0.4, 4, 24], [-16.6, 3, 0], 0x2ee6ff, 14);
+    lightBox(s, [0.4, 4, 24], [16.6, 3, 0], 0xff3fd0, 14);
+    lightBox(s, [24, 4, 0.4], [0, 3, -16.6], 0x6a4cff, 8);
+    lightBox(s, [0.6, 0.2, 18], [0, 5.7, 0], 0xffffff, 10);
+    return s;
+  }
+
+  const ENVS = {
+    studio:   { label: 'Studio',   light: true, stops: ['#f6f8fb', '#d3d9e2', '#a2abb9'], floor: 0xe8ebf0, rough: 0.42, key: [0xffffff, 2.0], rim: [0xdbe7ff, 0.7], env: 1.0, pool: 0xffffff, poolOp: 0,    make: () => new THREE.RoomEnvironment() },
+    showroom: { label: 'Showroom', stops: ['#3a4150', '#171b22', '#07080b'], floor: 0x11141a, rough: 0.30, key: [0xfff1dc, 2.4], rim: [0x9cc2ff, 1.2], env: 1.1, pool: 0xdfe8ff, poolOp: 0.20, make: buildShowroomEnv },
+    sunset:   { label: 'Sunset',   stops: ['#ffc58f', '#c9566c', '#2a1a40'], floor: 0x2d1f30, rough: 0.35, key: [0xffa45c, 3.0], rim: [0x7c8bff, 0.9], env: 1.0, pool: 0xffb27a, poolOp: 0.16, make: buildSunsetEnv },
+    neon:     { label: 'Neon',     stops: ['#2e1760', '#0e0824', '#030109'], floor: 0x09070f, rough: 0.25, key: [0xff6bd6, 1.8], rim: [0x37e6ff, 2.2], env: 1.1, pool: 0x6a5cff, poolOp: 0.30, make: buildNeonEnv }
+  };
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envTargets = {};
+  const bgTextures = {};
+  const thumbBackground = gradientBackground(['#4b5170', '#242842', '#10121f']);
+
+  function disposeScene(root) {
+    root.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  }
+  function envTexture(id) {
+    if (!envTargets[id]) {
+      const s = ENVS[id].make();
+      envTargets[id] = pmrem.fromScene(s, 0.04);
+      disposeScene(s);
+    }
+    return envTargets[id].texture;
+  }
+
+  // Floor: glossy disc fading out to the backdrop, a light pool and a contact-shadow blob.
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(26, 96).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff, roughness: 0.4, metalness: 0, transparent: true,
+      alphaMap: radialTexture([[0, '#fff'], [0.18, '#f0f0f0'], [0.5, '#6a6a6a'], [1, '#000']], { srgb: false }),
+      polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2
+    })
+  );
+  floor.receiveShadow = true;
+  floor.renderOrder = 0;
+
+  const pool = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      map: radialTexture([[0, 'rgba(255,255,255,1)'], [0.45, 'rgba(255,255,255,.35)'], [1, 'rgba(255,255,255,0)']]),
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.2
+    })
+  );
+  pool.scale.setScalar(17);
+  pool.position.y = 0.004;
+  pool.renderOrder = 1;
+
+  const blob = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      map: radialTexture([[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,.6)'], [1, 'rgba(255,255,255,0)']]),
+      color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false
+    })
+  );
+  blob.position.y = 0.008;
+  blob.renderOrder = 2;
+  scene.add(floor, pool, blob);
+
+  function setEnv(id) {
+    if (!ENVS[id]) id = 'studio';
+    const e = ENVS[id];
+    state.env = id;
+    store.set('env', id);
+    scene.environment = envTexture(id);
+    scene.environmentIntensity = e.env;
+    scene.background = bgTextures[id] || (bgTextures[id] = gradientBackground(e.stops));
+    floor.material.color.setHex(e.floor);
+    floor.material.roughness = e.rough;
+    pool.material.color.setHex(e.pool);
+    pool.material.opacity = e.poolOp;
+    keyLight.color.setHex(e.key[0]); keyLight.intensity = e.key[1];
+    rimLight.color.setHex(e.rim[0]); rimLight.intensity = e.rim[1];
+    applyFloorVisibility();
+    document.body.classList.toggle('light-env', !!e.light);    // dark HUD text on bright backdrops
+    document.querySelectorAll('.env').forEach(b => b.classList.toggle('active', b.dataset.env === id));
+    invalidate();
+  }
+
+  function applyFloorVisibility() {
+    const on = state.floor;
+    floor.visible = on;
+    blob.visible = on;
+    pool.visible = on && ENVS[state.env].poolOp > 0;
+    keyLight.castShadow = on;
+    renderer.shadowMap.needsUpdate = true;
+    invalidate();
+  }
+
+  function setExposure(v) {
+    state.exposure = v;
+    renderer.toneMappingExposure = v;
+    $('#exposure').value = v;
+    $('#exposure-out').textContent = v.toFixed(1);
+    store.set('exposure', v);
+    invalidate();
+  }
+
+  /* ---------------------------------------------------------
+   * 4. Loading models
+   * ------------------------------------------------------- */
+  // three.js dropped KHR_materials_pbrSpecularGlossiness, but one model (the hovercar) *requires* it.
+  // Convert it to a standard metal/rough material: diffuse -> base colour, glossiness -> roughness.
+  class SpecGlossPlugin {
+    constructor(parser) { this.parser = parser; this.name = 'KHR_materials_pbrSpecularGlossiness'; }
+    ext(i) { const d = this.parser.json.materials[i]; return d && d.extensions && d.extensions[this.name]; }
+    getMaterialType(i) { return this.ext(i) ? THREE.MeshStandardMaterial : null; }
+    extendMaterialParams(i, params) {
+      const e = this.ext(i);
+      if (!e) return Promise.resolve();
+      const df = e.diffuseFactor || [1, 1, 1, 1];
+      params.color = new THREE.Color().setRGB(df[0], df[1], df[2], THREE.LinearSRGBColorSpace);
+      params.opacity = df[3];
+      params.roughness = clamp(1 - (e.glossinessFactor ?? 1), 0.2, 1);
+      params.metalness = 0;
+      return e.diffuseTexture ? this.parser.assignTexture(params, 'map', e.diffuseTexture, THREE.SRGBColorSpace) : Promise.resolve();
+    }
+  }
+
+  const gltfLoader = new THREE.GLTFLoader();
+  gltfLoader.register(parser => new SpecGlossPlugin(parser));
+  let loadToken = 0;
+  let abortCtl = null;
+
+  const mb = n => (n / 1048576).toFixed(n > 1e7 ? 0 : 1);
+
+  async function readGLB(entry, onProgress, signal) {
+    if (state.localFiles) {
+      const f = state.localFiles.get(entry.file.toLowerCase());
+      if (!f) throw new Error('Not found in the linked folder.');
+      onProgress(null, 'Reading file…');
+      return f.arrayBuffer();
+    }
+    if (IS_FILE) throw new Error('Link the folder that contains the .glb files first.');
+
+    const res = await fetch(encodeURI(entry.file).replace(/#/g, '%23'), { signal });
+    if (!res.ok) throw new Error(`Server returned ${res.status} for ${entry.file}. Is this page served from the folder with the models?`);
+    const total = +res.headers.get('Content-Length') || 0;
+    if (!res.body || !res.body.getReader) return res.arrayBuffer();
+    const reader = res.body.getReader();
+    // Some models are >150 MB: when the size is known, fill one buffer instead of collecting
+    // chunks and copying (which would briefly need twice the memory).
+    const out = total ? new Uint8Array(total) : null;
+    let filled = 0, got = 0;
+    const chunks = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      // Once a chunk doesn't fit (wrong Content-Length, e.g. a compressing proxy) everything after it is kept aside to preserve order.
+      if (out && !chunks.length && filled + value.length <= out.length) { out.set(value, filled); filled += value.length; }
+      else chunks.push(value);
+      got += value.length;
+      onProgress(total ? got / total : null, total ? `${mb(got)} / ${mb(total)} MB` : `${mb(got)} MB`);
+    }
+    if (out && !chunks.length && filled === out.length) return out.buffer;
+    const all = new Uint8Array(got);
+    let o = 0;
+    if (out) { all.set(out.subarray(0, filled), 0); o = filled; }
+    for (const c of chunks) { all.set(c, o); o += c.length; }
+    return all.buffer;
+  }
+
+  const loaderEl = $('#loader');
+  const loaderBar = $('#loader-bar');
+  // The loader card shows the vehicle's own picture while its 3D model streams in.
+  function setLoaderImage(entry) {
+    const img = $('#loader-img'), url = state.thumbs[entry.file];
+    img.hidden = !url;
+    if (url && img.dataset.file !== entry.file) { img.src = url; img.dataset.file = entry.file; }
+  }
+  function showLoader(entry, frac, sub) {
+    loaderEl.hidden = false;
+    loaderEl.classList.remove('error');
+    setLoaderImage(entry);
+    $('#loader-actions').hidden = true;
+    $('#loader-title').textContent = `${entry.make} ${entry.name}`;
+    $('#loader-sub').textContent = sub || 'Loading…';
+    const bar = loaderBar.parentElement;
+    bar.classList.toggle('indet', frac == null);
+    if (frac != null) loaderBar.style.width = (clamp(frac, 0, 1) * 100).toFixed(1) + '%';
+  }
+  function hideLoader() { loaderEl.hidden = true; }
+  function showError(entry, err) {
+    loaderEl.hidden = false;
+    loaderEl.classList.add('error');
+    setLoaderImage(entry);
+    $('#loader-title').textContent = `Couldn't load ${entry.make} ${entry.name}`;
+    $('#loader-sub').textContent = err.message || String(err);
+    $('#loader-actions').hidden = false;
+    console.error('[showroom]', entry.file, err);
+  }
+
+  async function loadVehicle(entry) {
+    const token = ++loadToken;
+    if (abortCtl) abortCtl.abort();
+    abortCtl = new AbortController();
+    const t0 = performance.now();
+
+    setCurrent(entry);
+    if (IS_FILE && !state.localFiles) {            // opened from disk: ask for the folder instead of failing
+      hideLoader();
+      pickerEl.hidden = false;
+      return false;
+    }
+    showLoader(entry, 0, 'Starting…');
+    try {
+      const buf = await readGLB(entry, (f, s) => { if (token === loadToken) showLoader(entry, f, s); }, abortCtl.signal);
+      if (token !== loadToken) return false;
+      showLoader(entry, null, 'Preparing model…');
+      await nextFrame();
+      const gltf = await gltfLoader.parseAsync(buf, '');
+      if (token !== loadToken) { disposeObject(gltf.scene); return false; }
+      installModel(entry, gltf.scene, buf.byteLength, performance.now() - t0, gltf.animations);
+      hideLoader();
+      return true;
+    } catch (err) {
+      if (token !== loadToken || err.name === 'AbortError') return false;
+      showError(entry, err);
+      return false;
+    }
+  }
+
+  /* ---------------------------------------------------------
+   * 5. Model pipeline
+   * ------------------------------------------------------- */
+  function disposeObject(root) {
+    root.traverse(o => {
+      // The per-model shadow depth material (see installModel) must go too, or its
+      // `map` uniform keeps pointing at a disposed texture and the next shadow pass re-uploads it.
+      if (o.userData && o.userData.depthMat) o.userData.depthMat.dispose();
+      if (o.geometry) o.geometry.dispose();
+      if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose();
+      const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      for (const m of mats) {
+        for (const v of Object.values(m)) {
+          if (v && v.isTexture) {
+            v.dispose();
+            if (v.image && typeof v.image.close === 'function') v.image.close();   // free ImageBitmaps
+          }
+        }
+        m.dispose();
+      }
+    });
+  }
+
+  // Body-paint detection: "Paint"/"Carpaint" (and the odd "Paaint" typo), or Forza's *_PRIMARY / *Exterior_mm_ext1 body slots.
+  const PAINT_INCLUDE = /pa+int|_PRIMARY|Exterior_mm_ext\d/i;
+  // "rim" must be a standalone word - otherwise it matches inside "PRIMARY".
+  const PAINT_EXCLUDE = /callip|calip|wheel|(^|[^a-z])rims?([^a-z]|$)|trim|plastic|black|brake|badge|mirror|normal|interior|glass|underbody/i;
+
+  // Fallback for models whose paint material isn't called "paint": the biggest opaque, clear-coated
+  // surface that isn't obviously trim/glass/tyre/interior is, in practice, the body.
+  const BODY_SKIP = /glass|window|windscreen|light|lamp|lens|tire|tyre|rubber|carbon|chrome|interior|seat|leather|dash|engine|exhaust|logo|badge|grill|mesh|brake|disc|rotor|plate|underbody|chassis|caliper|calliper|wheel|rim|trim|plastic|black|steering|fabric|cloth|gauge|screen|decal|wing|splitter|diffuser/i;
+  function guessBodyPaint(trisByMat, totalTris) {
+    let best = null;
+    for (const [m, n] of trisByMat) {
+      if (m.transparent || (m.transmission || 0) > 0.01 || m.wireframe) continue;
+      if (!(m.clearcoat > 0) || BODY_SKIP.test(m.name || '')) continue;
+      if (!m.color || m.color.r + m.color.g + m.color.b < 0.02) continue;      // pure-black parts are never "the paint"
+      if (!best || n > best.n) best = { m, n };
+    }
+    return best && best.n >= totalTris * 0.06 ? [best.m] : [];
+  }
+
+  // Flat (< 0.4% of the model's largest dimension), transparent, at floor level and covering at least
+  // half of the footprint. Wings, splitters and underbody panels fail at least one of these tests.
+  function stripGroundSheets(root) {
+    root.updateMatrixWorld(true);
+    const meshes = [];
+    root.traverse(o => { if (o.isMesh) meshes.push([o, new THREE.Box3().setFromObject(o)]); });
+    if (meshes.length < 3) return [];
+    const all = new THREE.Box3();
+    meshes.forEach(([, b]) => all.union(b));
+    const S = all.getSize(new THREE.Vector3());
+    const maxDim = Math.max(S.x, S.y, S.z);
+    const names = [];
+    for (const [o, b] of meshes) {
+      const sz = b.getSize(new THREE.Vector3());
+      const transparent = [].concat(o.material).some(m => m.transparent);
+      if (transparent && sz.y < maxDim * 0.004 && b.min.y - all.min.y < S.y * 0.05 && sz.x * sz.z >= S.x * S.z * 0.5) {
+        names.push(o.name || '(unnamed)');
+        o.removeFromParent();
+        disposeObject(o);
+      } else if (sz.x + sz.y + sz.z < maxDim * 0.0015) {
+        o.userData.degenerate = true;     // collapsed to a point at the first pose (e.g. animated trails): ignore for sizing, keep for playback
+      }
+    }
+    return names;
+  }
+
+  // Precise bounds of a model, skipping meshes flagged as degenerate.
+  function modelBounds(root) {
+    const box = new THREE.Box3();
+    root.traverse(o => { if (o.isMesh && !o.userData.degenerate) box.union(new THREE.Box3().setFromObject(o, true)); });
+    return box;
+  }
+
+  function stopAnimation() {
+    if (state.mixer) { state.mixer.stopAllAction(); state.mixer.uncacheRoot(state.mixer.getRoot()); state.mixer = null; }
+    renderer.shadowMap.autoUpdate = false;
+  }
+
+  function installModel(entry, root, bytes, ms, clips = []) {
+    // --- remove the previous vehicle -----------------------------------
+    stopAnimation();
+    if (state.pivot) { scene.remove(state.pivot); disposeObject(state.pivot); state.pivot = null; }
+
+    // --- clean up the imported scene -----------------------------------
+    const strip = [];
+    const materials = new Set();
+    const trisByMat = new Map();
+    let tris = 0, meshes = 0;
+    // three.js shares ONE depth material across every shadow caster, and it keeps a stale texture
+    // reference between models. Own a per-model one so it can be disposed with the model.
+    const depthMat = new THREE.MeshDepthMaterial();
+    root.userData.depthMat = depthMat;
+    root.traverse(o => {
+      if (o.isLight || o.isCamera) { strip.push(o); return; }
+      if (!o.isMesh) return;
+      meshes++;
+      const g = o.geometry;
+      const meshTris = (g.index ? g.index.count : g.attributes.position.count) / 3;
+      tris += meshTris;
+      if (o.isSkinnedMesh) o.frustumCulled = false;       // bind-pose bounds can wrongly cull posed meshes
+      const list = Array.isArray(o.material) ? o.material : [o.material];
+      let glassy = false;
+      for (const m of list) {
+        materials.add(m);
+        trisByMat.set(m, (trisByMat.get(m) || 0) + meshTris / list.length);
+        if ((m.transmission || 0) > 0.01 || m.transparent) glassy = true;
+        for (const v of Object.values(m)) if (v && v.isTexture) v.anisotropy = MAX_ANISO;
+      }
+      o.castShadow = !glassy;                              // glass shouldn't throw a black shadow
+      if (!glassy) o.customDepthMaterial = depthMat;
+    });
+    strip.forEach(o => o.removeFromParent());
+
+    // Animated models (e.g. the hovercar) loop every clip. Pose them at t=0 *before* measuring,
+    // otherwise the bounds come from the bind pose and the model ends up off-centre.
+    if (clips.length) {
+      state.mixer = new THREE.AnimationMixer(root);
+      clips.forEach(c => state.mixer.clipAction(c).play());
+      state.mixer.update(0);
+      renderer.shadowMap.autoUpdate = true;                       // shadows must follow the moving parts
+    }
+
+    // Some models ship a "fake ground": a paper-thin, transparent sheet at floor level (underglow, baked
+    // shadow). It inflates the bounds and fights the real floor, so drop it. (Runs on the posed model.)
+    const stripped = stripGroundSheets(root);
+
+    // --- fit: orient length onto Z, normalise scale, sit on the floor ---
+    root.updateMatrixWorld(true);
+    const raw = modelBounds(root);                                      // precise: honours skinning
+    const rawSize = raw.getSize(new THREE.Vector3());
+    if (!isFinite(rawSize.x + rawSize.y + rawSize.z) || rawSize.lengthSq() === 0) throw new Error('Model has no visible geometry.');
+
+    const yaw = (rawSize.x > rawSize.z ? Math.PI / 2 : 0) + rad(entry.rot || 0);
+    root.rotation.y = yaw;
+    root.updateMatrixWorld(true);
+    const rotated = raw.clone().applyMatrix4(root.matrixWorld);         // exact for 90° multiples
+    const rsize = rotated.getSize(new THREE.Vector3());
+    const targetLen = entry.len || CLASS_BY_ID[entry.cls].length;
+    const s = targetLen / Math.max(rsize.z, 1e-6);
+    const c = rotated.getCenter(new THREE.Vector3());
+    root.scale.setScalar(s);
+    root.position.set(-c.x * s, -rotated.min.y * s, -c.z * s);
+
+    const pivot = new THREE.Group();
+    pivot.add(root);
+    state.pivot = pivot;
+    state.size.copy(rsize).multiplyScalar(s);
+    state.flipped = !!entry.flip;
+    pivot.rotation.y = state.flipped ? Math.PI : 0;
+    scene.add(pivot);
+
+    // --- ground blob + shadow frustum ------------------------------------
+    blob.scale.set(state.size.x * 1.25 + 0.4, 1, state.size.z * 1.12 + 0.4);
+    const half = Math.max(6, state.size.z * 0.75 + 1.5);
+    Object.assign(keyLight.shadow.camera, { left: -half, right: half, top: half, bottom: -half });
+    keyLight.shadow.camera.updateProjectionMatrix();
+    renderer.shadowMap.needsUpdate = true;
+
+    // --- per-model UI state -------------------------------------------------
+    state.wire = false;
+    syncWire();
+    // Paint target: manifest override > material named "paint" > biggest clear-coated surface.
+    let paintMats;
+    if (entry.paint) { const wanted = new Set(entry.paint); paintMats = [...materials].filter(m => wanted.has(m.name)); }
+    else {
+      paintMats = [...materials].filter(m => PAINT_INCLUDE.test(m.name || '') && !PAINT_EXCLUDE.test(m.name || ''));
+      if (!paintMats.length) paintMats = guessBodyPaint(trisByMat, tris);
+    }
+    state.paint = paintMats.map(mat => ({ mat, color: mat.color.clone(), map: mat.map }));
+    state.paintHex = null;
+    refreshPaintUI();
+
+
+    const textures = new Set();
+    materials.forEach(m => Object.values(m).forEach(v => { if (v && v.isTexture) textures.add(v); }));
+    state.stats = { tris: Math.round(tris), meshes, materials: materials.size, textures: textures.size, bytes, animations: clips.length };
+    state.last = { file: entry.file, rawSize: rawSize.toArray(), size: state.size.toArray(), scale: s, ms: Math.round(ms), ...state.stats, hidden: stripped, paintMats: state.paint.map(p => p.mat.name) };
+    renderInfo();
+    $('#btn-flip').disabled = false;
+
+    // --- camera ------------------------------------------------------------------
+    updateLimits();
+    setView('three', false);
+    renderer.render(scene, camera);
+    if (!state.thumbs[entry.file]) captureThumb(entry);
+    invalidate();
+
+    pushRecent(entry.file);
+    canvas.classList.remove('swap'); void canvas.offsetWidth; canvas.classList.add('swap');   // soft fade-in for every model change
+  }
+
+  const THUMB_W = 480, THUMB_H = 300;
+  const _corner = new THREE.Vector3();
+
+  // Renders the current vehicle on a neutral backdrop and crops around its *projected bounds*, so every
+  // thumbnail frames its vehicle the same way regardless of window size or vehicle length.
+  function captureThumb(entry) {
+    const keep = [floor, pool].map(o => o.visible);
+    const bg = scene.background;
+    try {
+      floor.visible = pool.visible = false;          // keep the soft ground blob so the car doesn't float
+      scene.background = thumbBackground;
+      renderer.render(scene, camera);
+
+      const cw = canvas.width, ch = canvas.height, s = state.size;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const sx of [-1, 1]) for (const sy of [0, 1]) for (const sz of [-1, 1]) {
+        _corner.set(sx * s.x / 2, sy * s.y, sz * s.z / 2).project(camera);
+        const px = (_corner.x * 0.5 + 0.5) * cw, py = (1 - (_corner.y * 0.5 + 0.5)) * ch;
+        x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+      }
+      const ar = THUMB_W / THUMB_H;
+      let w = Math.max((x1 - x0) * 1.2, (y1 - y0) * 1.2 * ar), h = w / ar;
+      if (w > cw) { w = cw; h = w / ar; }
+      if (h > ch) { h = ch; w = h * ar; }
+      const sxp = clamp((x0 + x1) / 2 - w / 2, 0, cw - w), syp = clamp((y0 + y1) / 2 - h / 2 + h * 0.02, 0, ch - h);
+
+      const out = document.createElement('canvas');
+      out.width = THUMB_W; out.height = THUMB_H;
+      const g = out.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(canvas, sxp, syp, w, h, 0, 0, THUMB_W, THUMB_H);
+      const url = out.toDataURL('image/jpeg', 0.8);
+
+      state.thumbs[entry.file] = url;
+      runtimeThumbs[entry.file] = url;
+      if (!REGEN) store.set('thumbs', runtimeThumbs);   // only runtime-captured ones; built-ins already ship in thumbs.js
+      setThumb(entry.file, url);
+      return url;
+    } catch (err) { console.warn('[showroom] thumbnail skipped', err); return null; }
+    finally {
+      scene.background = bg;
+      floor.visible = keep[0]; pool.visible = keep[1];
+    }
+  }
+
+  function renderInfo() {
+    const s = state.stats;
+    const rows = s ? [
+      ['Triangles', s.tris.toLocaleString()],
+      ['Meshes', s.meshes.toLocaleString()],
+      ['Materials', s.materials],
+      ['Textures', s.textures],
+      ...(s.animations ? [['Animations', `${s.animations} (playing)`]] : []),
+      ['File size', `${mb(s.bytes)} MB`]
+    ] : [];
+    const dl = $('#info');
+    dl.replaceChildren(...rows.flatMap(([k, v]) => {
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = v;
+      return [dt, dd];
+    }));
+  }
+
+  function syncWire() {
+    const on = state.wire;
+    if (state.pivot) state.pivot.traverse(o => {
+      if (!o.isMesh) return;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.wireframe = on; });
+    });
+    $('#btn-wire').setAttribute('aria-pressed', String(on));
+    invalidate();
+  }
+
+  /* ---------------------------------------------------------
+   * 6. Camera views
+   * ------------------------------------------------------- */
+  function fitDistance() {
+    const s = state.size;
+    const r = 0.5 * Math.hypot(s.x, s.y * 0.8, s.z);
+    const vf = rad(camera.fov);
+    const hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
+    return (r / Math.sin(Math.min(vf, hf) / 2)) * 0.96;
+  }
+
+  function updateLimits() {
+    const d = fitDistance();
+    const k = state.size.z / 4.6;
+    controls.minDistance = Math.max(0.8, 1.2 * k);
+    controls.maxDistance = d * 2.6;
+  }
+
+  function pose(name) {
+    const s = state.size, L = s.z, k = L / 4.6, d = fitDistance();
+    const tgt = new THREE.Vector3(0, s.y * 0.4, 0);
+    const at = (az, el, dist, t = tgt) => new THREE.Vector3(
+      Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(dist).add(t);
+    switch (name) {
+      case 'front': return { pos: at(0, rad(6), d * 0.92), target: tgt };
+      case 'rear':  return { pos: at(Math.PI, rad(6), d * 0.92), target: tgt };
+      case 'side':  return { pos: at(Math.PI / 2, rad(3), d * 0.98), target: tgt };
+      case 'top':   return { pos: at(0, rad(84), d), target: new THREE.Vector3(0, 0, 0) };
+      case 'wheel': {
+        const t = new THREE.Vector3(s.x * 0.42, Math.min(0.42 * k, s.y * 0.3), L * 0.31);
+        return { pos: t.clone().add(new THREE.Vector3(1.7 * k, 0.55 * k, 1.2 * k)), target: t };
+      }
+      default:      return { pos: at(rad(38), rad(13), d), target: tgt };
+    }
+  }
+
+  let tween = null;
+  const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const _sa = new THREE.Spherical(), _sb = new THREE.Spherical(), _sv = new THREE.Spherical();
+
+  function setView(name, animate = true) {
+    state.view = name;
+    document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+    const p = pose(name);
+    if (!animate) {
+      tween = null;
+      camera.position.copy(p.pos);
+      controls.target.copy(p.target);
+      controls.update();
+      invalidate();
+      return;
+    }
+    tween = {
+      t0: performance.now(), ms: 900,
+      fromTarget: controls.target.clone(), toTarget: p.target.clone(),
+      fromOff: camera.position.clone().sub(controls.target), toOff: p.pos.clone().sub(p.target)
+    };
+    invalidate();
+  }
+
+  function stepTween(now) {
+    const t = clamp((now - tween.t0) / tween.ms, 0, 1), k = ease(t);
+    controls.target.lerpVectors(tween.fromTarget, tween.toTarget, k);
+    // Interpolate in spherical coordinates so front -> rear swings around the car instead of through it.
+    _sa.setFromVector3(tween.fromOff);
+    _sb.setFromVector3(tween.toOff);
+    let dTheta = ((_sb.theta - _sa.theta + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    _sv.set(
+      _sa.radius + (_sb.radius - _sa.radius) * k,
+      _sa.phi + (_sb.phi - _sa.phi) * k,
+      _sa.theta + dTheta * k
+    );
+    camera.position.setFromSpherical(_sv).add(controls.target);
+    if (t >= 1) tween = null;
+  }
+
+  controls.addEventListener('start', () => {
+    tween = null;
+    document.querySelectorAll('#views button').forEach(b => b.classList.remove('active'));
+  });
+
+  /* ---------------------------------------------------------
+   * 7. Paint
+   * ------------------------------------------------------- */
+  const SWATCHES = ['#c8102e', '#f4f4f2', '#0b0b0d', '#1b4fb8', '#ffcf00', '#ff6a13', '#168a45', '#7d838c', '#6a2ca0', '#10b5c4'];
+
+  function buildSwatches() {
+    const host = $('#swatches');
+    SWATCHES.forEach(hex => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'swatch'; b.dataset.hex = hex;
+      b.style.background = hex; b.title = hex; b.setAttribute('aria-label', 'Paint ' + hex);
+      b.addEventListener('click', () => applyPaint(hex));
+      host.appendChild(b);
+    });
+    $('#paint-custom').addEventListener('input', e => applyPaint(e.target.value));
+    $('#paint-reset').addEventListener('click', resetPaint);
+  }
+
+  function applyPaint(hex) {
+    if (!state.paint.length) return;
+    for (const rec of state.paint) {
+      if (rec.mat.map) { rec.mat.map = null; rec.mat.needsUpdate = true; }   // flat colour reads as paint
+      rec.mat.color.set(hex);
+    }
+    state.paintHex = hex;
+    syncSwatches();
+    invalidate();
+  }
+
+  function resetPaint() {
+    for (const rec of state.paint) {
+      rec.mat.color.copy(rec.color);
+      if (rec.mat.map !== rec.map) { rec.mat.map = rec.map; rec.mat.needsUpdate = true; }
+    }
+    state.paintHex = null;
+    syncSwatches();
+    invalidate();
+  }
+
+  function syncSwatches() {
+    document.querySelectorAll('.swatch').forEach(b => b.classList.toggle('active', b.dataset.hex === state.paintHex));
+  }
+
+  function refreshPaintUI() {
+    const has = state.paint.length > 0;
+    $('#paint-body').hidden = !has;
+    $('#paint-none').hidden = has;
+    syncSwatches();
+  }
+
+  /* ---------------------------------------------------------
+   * 8. Sidebar, toolbar, panel, keyboard
+   * ------------------------------------------------------- */
+  const listEl = $('#list');
+  const searchEl = $('#search');
+
+  const isAvailable = v => !state.localFiles || state.localFiles.has(v.file.toLowerCase());
+
+  // Shared by the sidebar and the home page: class / favourites filter + text search.
+  function matches(v, filter, query) {
+    if (filter === 'fav') { if (!favs.has(v.file)) return false; }
+    else if (filter !== 'all' && v.cls !== filter) return false;
+    const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return true;
+    const hay = `${v.make} ${v.name} ${v.year || ''} ${CLASS_BY_ID[v.cls].label}`.toLowerCase();
+    return tokens.every(t => hay.includes(t));
+  }
+  function visibleVehicles() { return VEHICLES.filter(v => matches(v, state.filter, state.query)); }
+
+  // Chip bars (sidebar + home). A "Favourites" chip appears as soon as there is a favourite.
+  function buildChipBar(host, getFilter, setFilter) {
+    host.replaceChildren();
+    const mk = (id, label, n) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip' + (id === getFilter() ? ' active' : ''); b.dataset.cls = id;
+      b.textContent = `${label} · ${n}`;
+      b.addEventListener('click', () => setFilter(id));
+      host.appendChild(b);
+    };
+    mk('all', 'All', VEHICLES.length);
+    if (favs.size || getFilter() === 'fav') mk('fav', '♥ Favourites', favs.size);
+    CLASSES.forEach(c => mk(c.id, c.label, VEHICLES.filter(v => v.cls === c.id).length));
+  }
+  function buildChips() {
+    buildChipBar($('#chips'), () => state.filter, id => { state.filter = id; buildChips(); renderList(); });
+  }
+  function syncChips() {   // kept for callers that only need the highlight refreshed
+    document.querySelectorAll('#chips .chip').forEach(b => b.classList.toggle('active', b.dataset.cls === state.filter));
+  }
+
+  const favSpan = on => {
+    const s = document.createElement('span');
+    s.className = 'fav' + (on ? ' on' : ''); s.setAttribute('role', 'button'); s.tabIndex = 0;
+    s.setAttribute('aria-label', 'Favourite'); s.title = 'Favourite';
+    s.innerHTML = '<svg class="ico"><use href="#i-heart"/></svg>';
+    return s;
+  };
+
+  function renderList() {
+    const items = visibleVehicles();
+    const grouped = state.filter === 'all' && !state.query.trim();
+    const frag = document.createDocumentFragment();
+    let lastCls = null;
+    for (const v of items) {
+      if (grouped && v.cls !== lastCls) {
+        lastCls = v.cls;
+        const h = document.createElement('li');
+        h.className = 'group'; h.textContent = CLASS_BY_ID[v.cls].label;
+        frag.appendChild(h);
+      }
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'item' + (state.entry && state.entry.file === v.file ? ' active' : '') + (isAvailable(v) ? '' : ' missing');
+      b.dataset.file = v.file;
+      const th = document.createElement('span'); th.className = 'thumb';
+      const meta = document.createElement('span'); meta.className = 'meta';
+      const n = document.createElement('b'); n.textContent = v.name;
+      const sm = document.createElement('small'); sm.textContent = v.make;
+      meta.append(n, sm);
+      const yr = document.createElement('span'); yr.className = 'yr'; yr.textContent = v.year || '';
+      b.append(th, meta, yr, favSpan(favs.has(v.file)));
+      li.appendChild(b);
+      frag.appendChild(li);
+      if (state.thumbs[v.file]) paintThumb(th, state.thumbs[v.file]); else th.textContent = v.make.charAt(0);
+    }
+    listEl.replaceChildren(frag);
+    $('#empty').hidden = items.length > 0;
+  }
+
+  function paintThumb(el, url) { el.style.backgroundImage = `url(${url})`; el.textContent = ''; }
+  function setThumb(file, url) {
+    const sel = `[data-file="${CSS.escape(file)}"]`;
+    const el = listEl.querySelector(`.item${sel} .thumb`);
+    if (el) paintThumb(el, url);
+    document.querySelectorAll(`.card${sel} .card-img`).forEach(c => setCardImage(c, url));   // home cards (incl. the recent row)
+  }
+
+  // ---- favourites & recents ------------------------------------------------
+  function toggleFav(file) {
+    const v = VEHICLES.find(x => x.file === file);
+    if (!v) return;
+    const on = !favs.has(file);
+    if (on) favs.add(file); else favs.delete(file);
+    store.set('favs', [...favs]);
+    home.dirty = true;
+    syncFavUI();
+    buildChips();
+    if (home.built) { buildHomeChips(); if (home.filter === 'fav') renderHome(); }
+    if (state.filter === 'fav') renderList();
+    toast(on ? `♥ Added ${v.make} ${v.name} to favourites` : `Removed ${v.make} ${v.name} from favourites`);
+  }
+  function syncFavUI() {
+    document.querySelectorAll('.fav[data-fav-file], .item .fav, .card .fav').forEach(el => {
+      const host = el.closest('[data-file]');
+      if (host) el.classList.toggle('on', favs.has(host.dataset.file));
+    });
+    const hudOn = !!(state.entry && favs.has(state.entry.file));
+    $('#btn-fav').setAttribute('aria-pressed', String(hudOn));
+  }
+  function pushRecent(file) {
+    recent = [file, ...recent.filter(f => f !== file)].slice(0, 8);
+    store.set('recent', recent);
+    home.dirty = true;
+  }
+
+  // one delegated handler for the heart buttons everywhere (they sit inside clickable cards / rows)
+  function favClick(e) {
+    const f = e.target.closest('.fav');
+    if (!f) return false;
+    if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return false;
+    e.preventDefault(); e.stopPropagation();
+    const host = f.closest('[data-file]');
+    if (host) toggleFav(host.dataset.file);
+    return true;
+  }
+
+  listEl.addEventListener('keydown', favClick);
+  listEl.addEventListener('click', e => {
+    if (favClick(e)) return;
+    const b = e.target.closest('.item');
+    if (!b) return;
+    const v = VEHICLES.find(x => x.file === b.dataset.file);
+    if (!v) return;
+    if (window.matchMedia('(max-width: 900px)').matches) document.body.classList.remove('side-open');
+    loadVehicle(v);
+  });
+
+  searchEl.addEventListener('input', () => { state.query = searchEl.value; renderList(); });
+  searchEl.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { searchEl.value = ''; state.query = ''; renderList(); searchEl.blur(); }
+    if (e.key === 'Enter') { const first = visibleVehicles().find(isAvailable); if (first) { loadVehicle(first); searchEl.blur(); } }
+  });
+
+  function setCurrent(entry) {
+    state.entry = entry;
+    store.set('last', entry.file);
+    if (state.mode === 'viewer') {   // keep the URL shareable, without adding history entries
+      try { history.replaceState(null, '', vehicleHash(entry)); } catch { /* file:// quirks */ }
+    }
+    $('#hud-make').textContent = entry.make;
+    $('#hud-name').textContent = entry.name;
+    $('#hud-meta').textContent = [entry.year, CLASS_BY_ID[entry.cls].label].filter(Boolean).join('  ·  ');
+    const shown = visibleVehicles();
+    const idx = shown.findIndex(v => v.file === entry.file);
+    $('#hud-index').textContent = idx >= 0 ? `${idx + 1} / ${shown.length}` : `– / ${shown.length}`;
+    document.title = `${entry.make} ${entry.name} – Vehicle Showroom`;
+    $('#btn-fav').setAttribute('aria-pressed', String(favs.has(entry.file)));
+    listEl.querySelectorAll('.item.active').forEach(el => el.classList.remove('active'));
+    const el = listEl.querySelector(`.item[data-file="${CSS.escape(entry.file)}"]`);
+    if (el) { el.classList.add('active'); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    $('#btn-flip').disabled = !(state.pivot && state.last && state.last.file === entry.file);
+  }
+
+  function step(dir) {
+    const shown = visibleVehicles().filter(isAvailable);
+    if (!shown.length) return;
+    const i = shown.findIndex(v => state.entry && v.file === state.entry.file);
+    const next = shown[(i + dir + shown.length) % shown.length];   // i = -1 -> first / last
+    loadVehicle(next);
+  }
+
+  /* --- panel & toolbar -------------------------------------------------- */
+  function buildEnvGrid() {
+    const host = $('#env-grid');
+    Object.entries(ENVS).forEach(([id, e]) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'env'; b.dataset.env = id; b.textContent = e.label;
+      b.style.background = `radial-gradient(ellipse at 50% 30%, ${e.stops[0]}, ${e.stops[1]} 60%, ${e.stops[2]})`;
+      if (id === 'studio') b.style.color = '#1c2330', b.style.textShadow = 'none';
+      b.addEventListener('click', () => setEnv(id));
+      host.appendChild(b);
+    });
+  }
+
+  function setAutoRotate(on) {
+    state.autoRotate = on;
+    controls.autoRotate = on;
+    $('#btn-rotate').setAttribute('aria-pressed', String(on));
+    store.set('autoRotate', on);
+    invalidate();
+  }
+
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => t.classList.remove('show'), 1800);
+  }
+
+  function screenshot() {
+    if (!state.entry) return;
+    renderer.render(scene, camera);
+    canvas.toBlob(blob => {
+      if (!blob) return toast('Screenshot failed');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = state.entry.file.replace(/\.glb$/i, '') + '.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast('Screenshot saved');
+    }, 'image/png');
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {});
+  }
+
+  function toggleHideUI() {
+    const hidden = document.body.classList.toggle('ui-hidden');
+    if (hidden) toast('Interface hidden – press H to bring it back');
+  }
+
+  function togglePanel() {
+    const closed = $('#panel').classList.toggle('closed');
+    $('#btn-panel').setAttribute('aria-pressed', String(!closed));
+  }
+
+  /* --- colour themes -------------------------------------------------------- */
+  function buildThemePicker(host) {
+    host.replaceChildren();
+    THEMES.forEach(t => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'theme-tile'; b.dataset.theme = t.id; b.title = t.label; b.setAttribute('aria-label', t.label);
+      const dot = document.createElement('i'); dot.style.background = `linear-gradient(135deg, ${t.dots.join(', ')})`;
+      const txt = document.createElement('span'); txt.append(t.label);
+      const sm = document.createElement('small'); sm.textContent = t.sub; txt.appendChild(sm);
+      b.append(dot, txt);
+      b.addEventListener('click', () => setTheme(t.id, { syncEnv: true, announce: true }));
+      host.appendChild(b);
+    });
+  }
+  function setTheme(id, { syncEnv = false, announce = false } = {}) {
+    const t = THEME_BY_ID[id] || THEMES[0];
+    state.theme = t.id;
+    store.set('theme', t.id);
+    document.documentElement.dataset.theme = t.id;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = t.meta;
+    document.querySelectorAll('.theme-tile').forEach(b => b.classList.toggle('active', b.dataset.theme === t.id));
+    if (syncEnv) setEnv(t.env);                     // the 3D lighting follows the mood of the theme
+    if (announce) toast(`Theme: ${t.label}`);
+  }
+  function cycleTheme() {
+    const i = THEMES.findIndex(t => t.id === state.theme);
+    setTheme(THEMES[(i + 1) % THEMES.length].id, { syncEnv: true, announce: true });
+  }
+  const themePop = $('#theme-pop'), themeBtn = $('#home-theme');
+  function toggleThemePop(show = themePop.hidden) {
+    themePop.hidden = !show;
+    themeBtn.setAttribute('aria-expanded', String(show));
+  }
+  themeBtn.addEventListener('click', e => { e.stopPropagation(); toggleThemePop(); });
+  document.addEventListener('pointerdown', e => { if (!themePop.hidden && !e.target.closest('.pop-wrap')) toggleThemePop(false); });
+
+  /* --- help, share, favourite --------------------------------------------- */
+  function toggleHelp(show = $('#help').hidden) { $('#help').hidden = !show; }
+  async function shareLink() {
+    const url = location.href;
+    try { await navigator.clipboard.writeText(url); toast('Link copied to clipboard'); }
+    catch {
+      const ta = document.createElement('textarea'); ta.value = url; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast('Link copied to clipboard'); } catch { toast('Copy failed – ' + url); }
+      ta.remove();
+    }
+  }
+  $('#btn-help').addEventListener('click', () => toggleHelp());
+  $('#help-close').addEventListener('click', () => toggleHelp(false));
+  $('#help').addEventListener('click', e => { if (e.target.id === 'help') toggleHelp(false); });
+  $('#btn-share').addEventListener('click', shareLink);
+  $('#btn-fav').addEventListener('click', () => state.entry && toggleFav(state.entry.file));
+
+  $('#btn-prev').addEventListener('click', () => step(-1));
+  $('#btn-next').addEventListener('click', () => step(1));
+  $('#btn-rotate').addEventListener('click', () => setAutoRotate(!state.autoRotate));
+  $('#btn-wire').addEventListener('click', () => { state.wire = !state.wire; syncWire(); });
+  $('#btn-shot').addEventListener('click', screenshot);
+  $('#btn-full').addEventListener('click', toggleFullscreen);
+  $('#btn-panel').addEventListener('click', togglePanel);
+  $('#btn-hide').addEventListener('click', toggleHideUI);
+  $('#btn-side').addEventListener('click', () => document.body.classList.toggle('side-open'));
+  $('#btn-side-close').addEventListener('click', () => document.body.classList.remove('side-open'));
+  stage.addEventListener('click', e => { if (e.target === stage) document.body.classList.remove('side-open'); });   // scrim tap
+  $('#btn-reset').addEventListener('click', () => setView('three'));
+  $('#btn-flip').addEventListener('click', () => {
+    if (!state.pivot) return;
+    state.flipped = !state.flipped;
+    state.pivot.rotation.y = state.flipped ? Math.PI : 0;
+    renderer.shadowMap.needsUpdate = true;
+    invalidate();
+  });
+  $('#views').addEventListener('click', e => { const b = e.target.closest('button[data-view]'); if (b) setView(b.dataset.view); });
+  $('#exposure').addEventListener('input', e => setExposure(+e.target.value));
+  $('#chk-floor').addEventListener('change', e => { state.floor = e.target.checked; store.set('floor', state.floor); applyFloorVisibility(); });
+  canvas.addEventListener('dblclick', () => setView('three'));
+  document.addEventListener('fullscreenchange', () => setTimeout(resize, 60));
+
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const typing = e.target instanceof HTMLInputElement && (e.target.type === 'search' || e.target.type === 'text');
+    if (typing) return;
+    const k = e.key.toLowerCase();
+    if (state.mode === 'home') {                          // the gallery only needs search + theme
+      if (k === '/') { $('#home-search').focus(); e.preventDefault(); }
+      else if (k === 't') cycleTheme();
+      else if (k === 'escape') toggleThemePop(false);
+      return;
+    }
+    if (k.startsWith('arrow') && e.target instanceof HTMLInputElement && e.target.type === 'range') return;
+    const views = ['three', 'front', 'rear', 'side', 'top', 'wheel'];
+    if (k === 'escape') { if (!$('#help').hidden) toggleHelp(false); else if (!document.fullscreenElement) go('#home'); }
+    else if (k === '?') toggleHelp();
+    else if (k === 'l') { if (state.entry) toggleFav(state.entry.file); }
+    else if (k === 't') cycleTheme();
+    else if (k === 'arrowright') step(1);
+    else if (k === 'arrowleft') step(-1);
+    else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { setAutoRotate(!state.autoRotate); e.preventDefault(); }
+    else if (k === 'w') { state.wire = !state.wire; syncWire(); }
+    else if (k === 'f') toggleFullscreen();
+    else if (k === 'h') toggleHideUI();
+    else if (k === 's') screenshot();
+    else if (k === 'p') togglePanel();
+    else if (k === '/') { searchEl.focus(); e.preventDefault(); }
+    else if (k >= '1' && k <= '6') setView(views[+k - 1]);
+    else return;
+  });
+
+  /* --- linking a local folder (file:// or manual) -------------------------- */
+  const pickerEl = $('#picker');
+  const folderInput = $('#folder-input');
+
+  function updateLinkState() {
+    const n = state.localFiles ? VEHICLES.filter(isAvailable).length : null;
+    $('#link-state').textContent = n == null ? '' : `${n}/${VEHICLES.length} linked`;
+  }
+
+  async function linkFiles(files) {
+    const map = new Map();
+    for (const f of files) if (/\.glb$/i.test(f.name)) map.set(f.name.toLowerCase(), f);
+    if (!map.size) { toast('No .glb files found in that selection'); return; }
+    state.localFiles = map;
+    pickerEl.hidden = true;
+    updateLinkState();
+    renderList();
+    if (home.built) renderHome();
+    updateHomeNotice();
+    const matched = VEHICLES.filter(isAvailable).length;
+    toast(`Linked ${matched} of ${VEHICLES.length} vehicles`);
+    if (state.mode === 'viewer') {
+      const target = state.entry && isAvailable(state.entry) ? state.entry : VEHICLES.find(isAvailable);
+      if (target) loadVehicle(target);
+    }
+  }
+
+  async function filesFromDrop(dt) {
+    // Entries must be grabbed synchronously, before the first await.
+    const entries = [...(dt.items || [])].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+    if (!entries.length) return [...dt.files];
+    const out = [];
+    const walk = async (entry, depth) => {
+      if (entry.isFile) out.push(await new Promise((res, rej) => entry.file(res, rej)));
+      else if (entry.isDirectory && depth < 3) {
+        const reader = entry.createReader();
+        let batch;
+        do {
+          batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+          for (const e of batch) await walk(e, depth + 1);
+        } while (batch.length);
+      }
+    };
+    for (const e of entries) await walk(e, 0);
+    return out;
+  }
+
+  const chooseFolder = () => folderInput.click();
+  $('#btn-folder').addEventListener('click', chooseFolder);
+  $('#picker-choose').addEventListener('click', chooseFolder);
+  $('#loader-folder').addEventListener('click', chooseFolder);
+  $('#home-folder').addEventListener('click', chooseFolder);
+  $('#loader-retry').addEventListener('click', () => state.entry && loadVehicle(state.entry));
+  folderInput.addEventListener('change', () => { if (folderInput.files.length) linkFiles([...folderInput.files]); folderInput.value = ''; });
+
+  const dropzone = $('#dropzone');
+  ['dragenter', 'dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); dropzone.classList.add('drag'); }));
+  ['dragleave', 'dragend'].forEach(t => document.addEventListener(t, e => { if (e.target === document.documentElement || !e.relatedTarget) dropzone.classList.remove('drag'); }));
+  document.addEventListener('drop', async e => {
+    e.preventDefault();
+    dropzone.classList.remove('drag');
+    linkFiles(await filesFromDrop(e.dataTransfer));
+  });
+
+  /* ---------------------------------------------------------
+   * 9. Home page & routing
+   *    #home (or no hash)  -> gallery of every vehicle
+   *    #<file name>        -> viewer with that vehicle
+   *    #free               -> viewer with the last vehicle ("free roam")
+   * ------------------------------------------------------- */
+  const homeEl = $('#home');
+  const homeGrid = $('#home-grid');
+  const home = { built: false, dirty: false, filter: 'all', query: '', sort: 'class' };
+
+  const vehicleHash = v => '#' + encodeURIComponent(v.file.replace(/\.glb$/i, ''));
+  function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+
+  const SORTERS = {
+    new: (a, b) => (b.year || 0) - (a.year || 0) || a.make.localeCompare(b.make) || a.name.localeCompare(b.name),
+    old: (a, b) => (a.year || 9999) - (b.year || 9999) || a.make.localeCompare(b.make) || a.name.localeCompare(b.name),
+    az:  (a, b) => a.make.localeCompare(b.make) || a.name.localeCompare(b.name)
+  };
+  function homeVehicles() {
+    const list = VEHICLES.filter(v => matches(v, home.filter, home.query));
+    return home.sort === 'class' ? list : list.sort(SORTERS[home.sort]);
+  }
+
+  function setCardImage(box, url) {
+    let img = box.querySelector('img');
+    if (!img) {
+      img = document.createElement('img');
+      img.alt = ''; img.decoding = 'async'; img.loading = 'lazy'; img.draggable = false;
+      img.addEventListener('load', () => img.classList.add('loaded'));
+      box.replaceChildren(img);
+      box.classList.remove('empty');
+    }
+    img.src = url;
+    if (img.complete && img.naturalWidth) img.classList.add('loaded');
+  }
+
+  function cardEl(v) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'card' + (isAvailable(v) ? '' : ' missing') + (state.entry && state.entry.file === v.file ? ' current' : '');
+    b.dataset.file = v.file;
+    b.title = `${v.make} ${v.name}`;
+    const box = document.createElement('span'); box.className = 'card-img empty';
+    box.textContent = v.make.charAt(0);
+    if (state.thumbs[v.file]) setCardImage(box, state.thumbs[v.file]);
+    const info = document.createElement('span'); info.className = 'card-info';
+    const mk = document.createElement('small'); mk.className = 'card-make'; mk.textContent = v.make;
+    const nm = document.createElement('b'); nm.className = 'card-name'; nm.textContent = v.name;
+    const meta = document.createElement('span'); meta.className = 'card-meta';
+    if (v.year) { const y = document.createElement('span'); y.textContent = v.year; meta.appendChild(y); }
+    const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = CLASS_BY_ID[v.cls].label;
+    meta.appendChild(tag);
+    info.append(mk, nm, meta);
+    b.append(box, info, favSpan(favs.has(v.file)));
+    return b;
+  }
+
+  function renderHome() {
+    home.dirty = false;
+    const items = homeVehicles();
+    const grouped = home.filter === 'all' && !home.query.trim() && home.sort === 'class';
+    const frag = document.createDocumentFragment();
+    const section = (title, count, cls = '') => {
+      const sec = document.createElement('section'); sec.className = 'home-sec ' + cls;
+      if (title) {
+        const h = document.createElement('h2'); h.textContent = title;
+        const c = document.createElement('small'); c.textContent = count;
+        h.appendChild(c); sec.appendChild(h);
+      }
+      const grid = document.createElement('div'); grid.className = 'cards';
+      sec.appendChild(grid); frag.appendChild(sec);
+      return grid;
+    };
+    if (grouped) {
+      const rec = recent.map(f => VEHICLES.find(v => v.file === f)).filter(v => v && isAvailable(v)).slice(0, 6);
+      if (rec.length) { const grid = section('Recently viewed', rec.length, 'recent'); rec.forEach(v => grid.appendChild(cardEl(v))); }
+      for (const c of CLASSES) {
+        const inClass = items.filter(v => v.cls === c.id);
+        if (!inClass.length) continue;
+        const grid = section(c.label, inClass.length);
+        inClass.forEach(v => grid.appendChild(cardEl(v)));
+      }
+    } else {
+      const title = home.filter === 'fav' ? 'Your favourites' : null;
+      const grid = section(title, items.length);
+      items.forEach(v => grid.appendChild(cardEl(v)));
+    }
+    homeGrid.replaceChildren(frag);
+    $('#home-empty').hidden = items.length > 0;
+    $('#home-empty').textContent = home.filter === 'fav' && !home.query ? 'No favourites yet - tap the heart on any vehicle.' : 'No vehicles match your search.';
+    $('#home-count').textContent = items.length === VEHICLES.length ? `${VEHICLES.length} vehicles` : `${items.length} of ${VEHICLES.length}`;
+  }
+
+  function buildHomeChips() {
+    buildChipBar($('#home-chips'), () => home.filter, id => {
+      home.filter = id;
+      buildHomeChips();
+      renderHome();
+      homeEl.scrollTo({ top: Math.min(homeEl.scrollTop, $('#home-toolbar').offsetTop), behavior: 'instant' });
+    });
+  }
+
+  // ---- featured showcase (hero) ------------------------------------------------
+  const FEATURED = ['2026_bugatti_tourbillon.glb', '2020_lamborghini_sian_fkp_37_ad_personam.glb', '2020_koenigsegg_jesko.glb', '2014_ferrari_laferrari.glb',
+    '2021_mclaren_sabre.glb', '2025_pagani_huayra_r_evo_roadster.glb', '2026_aston_martin_valhalla.glb', '2023_porsche_mission_x_concept.glb', '2022_bmw_m4_gt3.glb'];
+  const feature = { list: [], i: 0, timer: 0, paused: false };
+  const featureEl = $('#feature');
+
+  function showFeature(i, instant = false) {
+    const v = feature.list[i];
+    if (!v) return;
+    feature.i = i;
+    const apply = () => {
+      $('#feature-img').src = state.thumbs[v.file];
+      $('#feature-make').textContent = v.make;
+      $('#feature-name').textContent = v.name;
+      $('#feature-meta').textContent = [v.year, CLASS_BY_ID[v.cls].label].filter(Boolean).join('  ·  ');
+      $('#feature-dots').querySelectorAll('button').forEach((b, k) => { b.classList.toggle('on', k === i); b.setAttribute('aria-selected', String(k === i)); });
+      featureEl.classList.remove('swap');
+    };
+    if (instant) apply();
+    else { featureEl.classList.add('swap'); setTimeout(apply, 320); }
+  }
+  function startFeatureTimer() {
+    clearInterval(feature.timer);
+    feature.timer = setInterval(() => {
+      if (state.mode !== 'home' || feature.paused || document.hidden) return;
+      showFeature((feature.i + 1) % feature.list.length);
+    }, 5200);
+  }
+  function buildFeature() {
+    feature.list = FEATURED.map(f => VEHICLES.find(v => v.file === f)).filter(v => v && state.thumbs[v.file]);
+    featureEl.hidden = !feature.list.length;                // no thumbnails -> no showcase
+    if (!feature.list.length) return;
+    const dots = $('#feature-dots');
+    feature.list.forEach((v, idx) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-label', `${v.make} ${v.name}`);
+      b.addEventListener('click', () => { showFeature(idx); startFeatureTimer(); });
+      dots.appendChild(b);
+    });
+    feature.i = Math.floor(Math.random() * feature.list.length);   // a different one first each visit
+    showFeature(feature.i, true);
+    startFeatureTimer();
+    featureEl.addEventListener('pointerenter', () => { feature.paused = true; });
+    featureEl.addEventListener('pointerleave', () => { feature.paused = false; });
+    featureEl.addEventListener('focusin', () => { feature.paused = true; });
+    featureEl.addEventListener('focusout', () => { feature.paused = false; });
+    $('#feature-card').addEventListener('click', () => go(vehicleHash(feature.list[feature.i])));
+  }
+
+  function countUp(el, to, ms = 1000) {
+    const t0 = performance.now();
+    const tick = now => {
+      const k = Math.min(1, (now - t0) / ms);
+      el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  function updateHomeNotice() {
+    const n = $('#home-notice');
+    if (state.localFiles) {
+      const have = VEHICLES.filter(isAvailable).length;
+      n.hidden = have === VEHICLES.length;
+      $('#home-notice-text').textContent = `${have} of ${VEHICLES.length} models found in the linked folder. Cards that are dimmed have no matching .glb.`;
+    } else {
+      n.hidden = !IS_FILE;
+      $('#home-notice-text').textContent = 'This page was opened straight from disk, so browsers block reading the models until you link the folder that contains the .glb files. Thumbnails work without it.';
+    }
+  }
+
+  function showHome() {
+    state.mode = 'home';
+    document.body.classList.add('mode-home');
+    document.body.classList.remove('mode-viewer', 'side-open', 'ui-hidden');
+    document.title = 'Vehicle Showroom';
+    if (!home.built) { buildHomeChips(); renderHome(); home.built = true; }
+    else if (home.dirty) renderHome();
+    else homeGrid.querySelectorAll('.card.current').forEach(c => c.classList.remove('current'));
+    if (state.entry) {
+      homeGrid.querySelectorAll(`.card[data-file="${CSS.escape(state.entry.file)}"]`).forEach(c => c.classList.add('current'));
+    }
+    updateHomeNotice();
+  }
+
+  function showViewer(entry) {
+    state.mode = 'viewer';
+    document.body.classList.remove('mode-home');
+    document.body.classList.add('mode-viewer');
+    resize();                                   // the stage was hidden: refresh its size
+    invalidate();
+    const loaded = state.pivot && state.last && state.last.file === entry.file;
+    if (loaded) { setCurrent(entry); hideLoader(); }
+    else loadVehicle(entry);
+  }
+
+  function route() {
+    let h = '';
+    try { h = decodeURIComponent(location.hash.slice(1)); } catch { /* malformed escape -> home */ }
+    if (!h || h === 'home') return showHome();
+    const entry = h === 'free' ? (state.entry || lastViewed()) : VEHICLES.find(v => v.file.replace(/\.glb$/i, '').toLowerCase() === h.toLowerCase());
+    if (!entry) return showHome();
+    showViewer(entry);
+  }
+
+  function lastViewed() {
+    return VEHICLES.find(v => v.file === store.get('last', '')) || VEHICLES.find(v => v.file === '2014_ferrari_laferrari.glb') || VEHICLES[0];
+  }
+
+  // --- home page events
+  window.addEventListener('hashchange', route);
+  homeGrid.addEventListener('keydown', favClick);
+  homeGrid.addEventListener('click', e => {
+    if (favClick(e)) return;
+    const c = e.target.closest('.card');
+    if (!c) return;
+    const v = VEHICLES.find(x => x.file === c.dataset.file);
+    if (v) go(vehicleHash(v));
+  });
+  $('#home-free').addEventListener('click', () => go('#free'));
+  $('#hero-go').addEventListener('click', () => $('#home-toolbar').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  $('#home-sort').addEventListener('change', e => { home.sort = e.target.value; renderHome(); });
+
+  // subtle 3D tilt on the card under the mouse
+  let tiltRaf = 0;
+  homeGrid.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse') return;
+    const c = e.target.closest('.card');
+    if (!c) return;
+    cancelAnimationFrame(tiltRaf);
+    tiltRaf = requestAnimationFrame(() => {
+      const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      c.style.setProperty('--ry', ((x - 0.5) * 9).toFixed(2) + 'deg');
+      c.style.setProperty('--rx', ((0.5 - y) * 7).toFixed(2) + 'deg');
+    });
+  });
+  homeGrid.addEventListener('pointerout', e => {
+    const c = e.target.closest && e.target.closest('.card');
+    if (c && !c.contains(e.relatedTarget)) { c.style.setProperty('--rx', '0deg'); c.style.setProperty('--ry', '0deg'); }
+  });
+  $('#home-surprise').addEventListener('click', () => {
+    const pool = VEHICLES.filter(isAvailable);
+    if (pool.length) go(vehicleHash(pool[Math.floor(Math.random() * pool.length)]));
+  });
+  const homeSearch = $('#home-search');
+  homeSearch.addEventListener('input', () => { home.query = homeSearch.value; renderHome(); });
+  homeSearch.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { homeSearch.value = ''; home.query = ''; renderHome(); homeSearch.blur(); }
+    if (e.key === 'Enter') { const first = homeVehicles().find(isAvailable); if (first) go(vehicleHash(first)); }
+  });
+  $('#btn-home').addEventListener('click', () => go('#home'));
+  $('#btn-home-hud').addEventListener('click', () => go('#home'));
+
+  /* ---------------------------------------------------------
+   * 10. Boot
+   * ------------------------------------------------------- */
+  let last = performance.now();
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    if (state.mode !== 'viewer') return;               // the gallery is plain DOM: no 3D work while it's showing
+    if (state.mixer) { state.mixer.update(dt); needsRender = true; }
+    if (tween) stepTween(now);
+    const moved = controls.update(dt);
+    if (needsRender || moved || tween) {
+      needsRender = false;
+      renderer.render(scene, camera);
+    }
+  }
+
+  function boot() {
+    buildChips();
+    buildEnvGrid();
+    buildSwatches();
+    $('#count').textContent = VEHICLES.length;
+    $('#count').title = `${VEHICLES.length} vehicles`;
+    $('#home-lead-count').textContent = VEHICLES.length;
+    countUp($('#stat-vehicles'), VEHICLES.length);
+    countUp($('#stat-classes'), CLASSES.length, 700);
+    buildThemePicker($('#theme-grid-home'));
+    buildThemePicker($('#theme-grid'));
+    setTheme(state.theme);                      // marks the active tile; the data-theme attribute was already set before first paint
+    buildFeature();
+    $('#chk-floor').checked = state.floor;
+    if (window.matchMedia('(max-width: 900px)').matches) {      // phones: start with the viewer unobstructed
+      $('#panel').classList.add('closed');
+      $('#btn-panel').setAttribute('aria-pressed', 'false');
+    }
+    $('#btn-rotate').setAttribute('aria-pressed', String(state.autoRotate));
+    setExposure(state.exposure);
+    renderList();
+    resize();
+    setEnv(state.env);
+    renderInfo();
+    refreshPaintUI();
+
+    state.entry = lastViewed();                   // what "Free roam" opens, and the ring on the home grid
+    hideLoader();
+    requestAnimationFrame(frame);
+    route();                                      // no hash -> home page; #<vehicle> -> straight into the viewer
+  }
+
+  // Small surface for debugging / automated checks.
+  window.__showroom = {
+    THREE, renderer, scene, camera, controls, state, VEHICLES, home,
+    load: file => { if (state.mode !== 'viewer') { state.mode = 'viewer'; document.body.classList.replace('mode-home', 'mode-viewer'); resize(); } return loadVehicle(VEHICLES.find(v => v.file === file)); },
+    go, route, setEnv, setView, applyPaint, resetPaint, captureThumb,
+    memory: () => ({ ...renderer.info.memory })
+  };
+
+  boot();
+})();

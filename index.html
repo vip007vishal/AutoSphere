@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en" data-theme="neon">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vehicle Showroom</title>
+  <meta name="description" content="A 3D showroom for viewing every vehicle model in this folder.">
+  <meta name="theme-color" content="#08051a">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff2e93' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 15.5V13l2-4.2A2 2 0 0 1 6.8 7.6h10.4a2 2 0 0 1 1.8 1.2L21 13v2.5M3 15.5h18M3 15.5v2h3v-2m12 0v2h3v-2'/%3E%3C/svg%3E">
+  <!-- apply the saved theme before first paint (no flash) -->
+  <script>try { var t = JSON.parse(localStorage.getItem('showroom.theme')); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="mode-home">
+
+<!-- shared SVG icons -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-car" viewBox="0 0 24 24"><path d="M3 15.5V13l2-4.2A2 2 0 0 1 6.8 7.6h10.4a2 2 0 0 1 1.8 1.2L21 13v2.5M3 15.5h18M3 15.5v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1Z"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.3 0 2-.8 2-1.7 0-1.4-1.3-1.7-1.3-2.9 0-.9.7-1.5 1.7-1.5H17a3.5 3.5 0 0 0 3.5-3.5C20.5 6.6 16.8 3.5 12 3.5Z"/><circle cx="7.8" cy="11" r=".9"/><circle cx="10.2" cy="7.4" r=".9"/><circle cx="14.6" cy="7.4" r=".9"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M4 7h3l10 10h3M4 17h3l3-3m4-4 3-3h3M17 4l3 3-3 3m0 4 3 3-3 3"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9"/></symbol>
+    <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></symbol>
+    <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4V8Z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.2.9-1.2 1.8M12 16.6h.01"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path d="M7 7h11l-3-3M17 17H6l3 3"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.34-5.66M4 4v5h5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 9v4m0 3.5h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></symbol>
+  </defs>
+</svg>
+
+<!-- ===================== HOME: choose a vehicle first ===================== -->
+<div id="home" class="home">
+  <div class="home-bg" aria-hidden="true"><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i><i class="grid-lines"></i></div>
+
+  <header class="home-top">
+    <a class="brand" href="#home" aria-label="Showroom home">
+      <span class="logo"><svg class="ico"><use href="#i-car"/></svg></span>
+      <span class="brand-word">Showroom</span>
+    </a>
+    <label class="search home-search">
+      <svg class="ico"><use href="#i-search"/></svg>
+      <input id="home-search" type="search" placeholder="Search make, model, year…" autocomplete="off" spellcheck="false">
+      <kbd>/</kbd>
+    </label>
+    <div class="top-actions">
+      <div class="pop-wrap">
+        <button id="home-theme" class="icon" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Change theme" title="Change theme">
+          <svg class="ico"><use href="#i-palette"/></svg>
+        </button>
+        <div id="theme-pop" class="pop" role="menu" hidden>
+          <p class="pop-title">Colour theme</p>
+          <div id="theme-grid-home" class="theme-grid"></div>
+        </div>
+      </div>
+      <button id="home-free" class="solid" type="button" title="Jump straight into the viewer and switch vehicles from the sidebar">
+        Free roam <svg class="ico"><use href="#i-arrow"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow"><i class="live"></i><span id="home-lead-count">0</span> vehicles · live 3D</p>
+      <h1>Choose your <span class="grad-text">vehicle</span></h1>
+      <p class="lead">Pick any ride to step into the showroom and inspect it from every angle.
+        Once you're inside, <b>free roam</b> lets you switch to any other vehicle from the sidebar.</p>
+      <div class="hero-actions">
+        <button id="hero-go" class="solid big" type="button">Explore the showroom <svg class="ico"><use href="#i-arrow"/></svg></button>
+        <button id="home-surprise" class="ghost big" type="button"><svg class="ico"><use href="#i-shuffle"/></svg>Surprise me</button>
+      </div>
+      <ul class="stats">
+        <li><b id="stat-vehicles">0</b><span>vehicles</span></li>
+        <li><b id="stat-classes">0</b><span>classes</span></li>
+        <li><b>360°</b><span>orbit &amp; zoom</span></li>
+        <li><b>5</b><span>themes</span></li>
+      </ul>
+    </div>
+
+    <div class="feature" id="feature" aria-label="Featured vehicle">
+      <i class="feature-glow" aria-hidden="true"></i>
+      <button id="feature-card" class="feature-card" type="button">
+        <span class="feature-img"><img id="feature-img" alt=""></span>
+        <span class="feature-info">
+          <small id="feature-make" class="card-make"></small>
+          <b id="feature-name"></b>
+          <span id="feature-meta" class="card-meta"></span>
+        </span>
+        <span class="feature-cta">View in 3D <svg class="ico"><use href="#i-arrow"/></svg></span>
+      </button>
+      <div id="feature-dots" class="feature-dots" role="tablist" aria-label="Featured vehicles"></div>
+    </div>
+  </section>
+
+  <div id="home-notice" class="notice" hidden>
+    <svg class="ico"><use href="#i-warn"/></svg>
+    <p id="home-notice-text"></p>
+    <button id="home-folder" class="solid small" type="button">Link folder…</button>
+  </div>
+
+  <div id="home-toolbar" class="home-toolbar">
+    <div id="home-chips" class="chips" role="tablist" aria-label="Filter by class"></div>
+    <label class="select" title="Sort vehicles">
+      <span class="muted">Sort</span>
+      <select id="home-sort" aria-label="Sort vehicles">
+        <option value="class">By class</option>
+        <option value="new">Newest first</option>
+        <option value="old">Oldest first</option>
+        <option value="az">Make A–Z</option>
+      </select>
+    </label>
+    <span id="home-count" class="count-pill"></span>
+  </div>
+
+  <main id="home-grid" class="home-grid"></main>
+  <p id="home-empty" class="empty" hidden>No vehicles match your search.</p>
+  <footer class="home-foot">
+    <span>Drag to orbit · scroll to zoom · everything renders locally in your browser</span>
+    <span class="muted">Press <kbd>/</kbd> to search</span>
+  </footer>
+</div>
+
+<!-- ===================== VIEWER / FREE ROAM ===================== -->
+<div id="app">
+
+  <aside id="sidebar" aria-label="Vehicle library">
+    <header class="side-head">
+      <div class="brand">
+        <button id="btn-home" class="brand-btn" type="button" title="Back to the home page (Esc)">
+          <span class="logo"><svg class="ico"><use href="#i-car"/></svg></span>
+          <span class="brand-stack"><b class="brand-title">Showroom</b><small>Free roam · pick any vehicle</small></span>
+        </button>
+        <span id="count" class="count-pill"></span>
+        <button id="btn-side-close" class="icon side-close" type="button" aria-label="Close vehicle list"><svg class="ico"><use href="#i-close"/></svg></button>
+      </div>
+      <label class="search">
+        <svg class="ico"><use href="#i-search"/></svg>
+        <input id="search" type="search" placeholder="Search make, model, year…" autocomplete="off" spellcheck="false">
+        <kbd>/</kbd>
+      </label>
+      <div id="chips" class="chips" role="tablist" aria-label="Filter by class"></div>
+    </header>
+
+    <ul id="list" class="list"></ul>
+    <p id="empty" class="empty" hidden>No vehicles match.</p>
+
+    <footer class="side-foot">
+      <button id="btn-folder" class="ghost small" type="button"><svg class="ico"><use href="#i-folder"/></svg>Link models folder…</button>
+      <span id="link-state" class="muted"></span>
+    </footer>
+  </aside>
+
+  <main id="stage">
+    <canvas id="gl" tabindex="0" aria-label="3D vehicle viewer"></canvas>
+
+    <button id="btn-side" class="icon side-toggle" type="button" aria-label="Toggle vehicle list"><svg class="ico"><use href="#i-menu"/></svg></button>
+
+    <!-- title card -->
+    <section id="hud" class="hud" aria-live="polite">
+      <div class="hud-top">
+        <span id="hud-make" class="hud-make">&nbsp;</span>
+        <span id="hud-index" class="hud-index"></span>
+      </div>
+      <h2 id="hud-name" class="hud-name">Loading…</h2>
+      <div id="hud-meta" class="hud-meta"></div>
+      <div class="hud-nav">
+        <button id="btn-home-hud" class="pill" type="button" title="Back to the gallery (Esc)"><svg class="ico"><use href="#i-home"/></svg>Home</button>
+        <button id="btn-prev" class="icon" type="button" aria-label="Previous vehicle" title="Previous (←)"><svg class="ico"><use href="#i-chev-l"/></svg></button>
+        <button id="btn-next" class="icon" type="button" aria-label="Next vehicle" title="Next (→)"><svg class="ico"><use href="#i-chev-r"/></svg></button>
+        <button id="btn-fav" class="icon fav-btn" type="button" aria-pressed="false" aria-label="Favourite" title="Favourite (L)"><svg class="ico"><use href="#i-heart"/></svg></button>
+        <button id="btn-share" class="icon" type="button" aria-label="Copy link" title="Copy link to this vehicle"><svg class="ico"><use href="#i-link"/></svg></button>
+      </div>
+    </section>
+
+    <!-- toolbar -->
+    <div id="toolbar" class="toolbar" role="toolbar" aria-label="Viewer controls">
+      <button id="btn-rotate" class="icon" type="button" aria-pressed="true" data-tip="Auto-rotate (Space)"><svg class="ico"><use href="#i-rotate"/></svg></button>
+      <button id="btn-wire" class="icon" type="button" aria-pressed="false" data-tip="Wireframe (W)"><svg class="ico"><use href="#i-cube"/></svg></button>
+      <button id="btn-shot" class="icon" type="button" data-tip="Save screenshot (S)"><svg class="ico"><use href="#i-camera"/></svg></button>
+      <button id="btn-full" class="icon" type="button" data-tip="Fullscreen (F)"><svg class="ico"><use href="#i-expand"/></svg></button>
+      <span class="sep"></span>
+      <button id="btn-panel" class="icon" type="button" aria-pressed="true" data-tip="Scene &amp; theme (P)"><svg class="ico"><use href="#i-sliders"/></svg></button>
+      <button id="btn-help" class="icon" type="button" data-tip="Shortcuts (?)"><svg class="ico"><use href="#i-help"/></svg></button>
+      <button id="btn-hide" class="icon" type="button" data-tip="Hide interface (H)"><svg class="ico"><use href="#i-eye"/></svg></button>
+    </div>
+
+    <!-- settings panel -->
+    <section id="panel" class="panel" aria-label="Scene settings">
+      <h3>Colour theme</h3>
+      <div id="theme-grid" class="theme-grid compact"></div>
+
+      <h3>Environment</h3>
+      <div id="env-grid" class="env-grid"></div>
+
+      <label class="row">
+        <span>Exposure</span>
+        <input id="exposure" type="range" min="0.4" max="2" step="0.05" value="1">
+        <output id="exposure-out">1.0</output>
+      </label>
+      <label class="row check"><span>Floor &amp; shadows</span><input id="chk-floor" type="checkbox" checked><i class="switch"></i></label>
+
+      <h3>Paint</h3>
+      <div id="paint-body">
+        <div id="swatches" class="swatches"></div>
+        <div class="row paint-actions">
+          <label class="custom-color" title="Custom colour"><input id="paint-custom" type="color" value="#c8102e"><span>Custom</span></label>
+          <button id="paint-reset" class="ghost small" type="button">Reset</button>
+        </div>
+      </div>
+      <p id="paint-none" class="muted small" hidden>No paintable body panel detected on this model.</p>
+
+      <h3>Model</h3>
+      <div class="row buttons">
+        <button id="btn-flip" class="ghost small" type="button" title="Turn the model around if it faces backwards"><svg class="ico"><use href="#i-flip"/></svg>Flip 180°</button>
+        <button id="btn-reset" class="ghost small" type="button" title="Reset camera (double-click the scene)"><svg class="ico"><use href="#i-reset"/></svg>Reset view</button>
+      </div>
+      <dl id="info" class="info"></dl>
+    </section>
+
+    <!-- camera views -->
+    <nav id="views" class="views" aria-label="Camera views">
+      <button type="button" data-view="three" class="active">3/4</button>
+      <button type="button" data-view="front">Front</button>
+      <button type="button" data-view="rear">Rear</button>
+      <button type="button" data-view="side">Side</button>
+      <button type="button" data-view="top">Top</button>
+      <button type="button" data-view="wheel">Wheel</button>
+    </nav>
+    <p class="hint">Drag to orbit · Scroll to zoom · Right-drag to pan · ← → to browse · <kbd>?</kbd> shortcuts</p>
+
+    <!-- loading / error card (shows the vehicle's image while its 3D model loads) -->
+    <div id="loader" class="loader" hidden>
+      <div class="loader-card">
+        <div class="loader-hero">
+          <img id="loader-img" alt="" hidden>
+          <div class="ring" aria-hidden="true"></div>
+        </div>
+        <div class="loader-body">
+          <div class="loader-text">
+            <strong id="loader-title">Loading…</strong>
+            <span id="loader-sub" class="muted">Preparing…</span>
+            <div class="bar"><i id="loader-bar"></i></div>
+          </div>
+          <div id="loader-actions" class="loader-actions" hidden>
+            <button id="loader-retry" class="solid small" type="button">Retry</button>
+            <button id="loader-folder" class="ghost small" type="button">Choose folder…</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- file:// onboarding: browsers can't read sibling files, so ask for the folder -->
+    <div id="picker" class="picker" hidden>
+      <div class="picker-card" id="dropzone">
+        <span class="picker-ico"><svg class="ico"><use href="#i-folder"/></svg></span>
+        <h2>Open your vehicle folder</h2>
+        <p>This page was opened straight from disk, and browsers don't let a page read neighbouring files on its own.
+           Select the folder that contains the <b>.glb</b> models, or drop it here. Nothing is uploaded – files are read locally.</p>
+        <button id="picker-choose" class="solid big" type="button">Select folder…</button>
+        <p class="muted small">Tip: serve the folder with any static web server and this step disappears.</p>
+      </div>
+    </div>
+
+    <!-- keyboard shortcuts -->
+    <div id="help" class="help" hidden>
+      <div class="help-card" role="dialog" aria-label="Keyboard shortcuts">
+        <header><h2>Keyboard shortcuts</h2><button id="help-close" class="icon" type="button" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+        <ul class="keys">
+          <li><span><kbd>←</kbd><kbd>→</kbd></span>Previous / next vehicle</li>
+          <li><span><kbd>1</kbd>–<kbd>6</kbd></span>Camera views</li>
+          <li><span><kbd>Space</kbd></span>Auto-rotate</li>
+          <li><span><kbd>W</kbd></span>Wireframe</li>
+          <li><span><kbd>S</kbd></span>Save screenshot</li>
+          <li><span><kbd>F</kbd></span>Fullscreen</li>
+          <li><span><kbd>P</kbd></span>Scene &amp; theme panel</li>
+          <li><span><kbd>H</kbd></span>Hide interface</li>
+          <li><span><kbd>L</kbd></span>Favourite this vehicle</li>
+          <li><span><kbd>T</kbd></span>Next colour theme</li>
+          <li><span><kbd>/</kbd></span>Search</li>
+          <li><span><kbd>Esc</kbd></span>Back to the gallery</li>
+        </ul>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status"></div>
+  </main>
+</div>
+
+<input id="folder-input" type="file" webkitdirectory multiple hidden>
+
+<script src="lib/three.bundle.js"></script>
+<script src="js/models.js"></script>
+<script src="js/thumbs.js"></script>   <!-- generated: pre-rendered thumbnails for the gallery -->
+<script src="js/app.js"></script>
+</body>
+</html>
