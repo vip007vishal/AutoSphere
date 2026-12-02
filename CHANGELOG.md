@@ -17,6 +17,8 @@ All notable changes in the AUTOSPHERE upgrade (branch `autosphere-v2`, starting 
 - **Published figures only:** the viewer header shows Power, Torque, 0–100 km/h (0–60 mph when that is what was published) and Top speed in a fixed order, but only those the vehicle actually has. Unpublished figures are left out (no dashes or "not published" placeholders); a vehicle with none shows no figure strip at all, and the Model tab's performance overview likewise shows only tiles with a value. Records that are not factory figures show a basis caption.
 - No figures were added or estimated. 33 of the 178 real vehicles have all four published figures, 84 have some and 61 have none (mostly race cars, concepts and unidentified variants).
 
+- **1k thumbnails:** all 185 thumbnails are re-rendered at 1024×640 (was 640×400) with WebP quality 0.9, so cards, the hero and retina screens stay sharp. Same framing, padding and file names; the set grows from about 5.6 MB to about 12.9 MB. The thumbnail studio and the runtime capture use the same size.
+
 ## Phase 8 — QA, fixes, documentation
 
 - **Fixed:** the Studio and Model panels could scroll sideways on narrow screens (360 px and, slightly, 768 px). The environment header's arrows and the "Reset" link were clipped. The panel's grid column now shrinks to the panel and headers wrap instead of overflowing.

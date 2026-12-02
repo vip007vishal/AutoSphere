@@ -27,7 +27,7 @@ The `.glb` files are tracked with Git LFS (see `.gitattributes`).
 | `js/models.js` | Vehicle manifest and category definitions (single source of truth for counts) |
 | `js/specs.js` | Real-world specifications, keyed by exact `.glb` file name |
 | `js/thumbs.js` | Generated map of vehicle file → thumbnail in `thumbs/` |
-| `thumbs/` | Transparent 640×400 WebP cut-outs, one per vehicle |
+| `thumbs/` | Transparent 1024×640 (1k) WebP cut-outs, one per vehicle |
 | `lib/three.bundle.js` | Bundled three.js, loaders and OrbitControls |
 | `fonts/` | Bundled Manrope, DM Sans and IBM Plex Mono (latin subsets) |
 | `*.glb` | The vehicle models. Never rename these: the manifest, specs and thumbnails reference them by name |
