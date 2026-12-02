@@ -230,6 +230,7 @@
       </div>
       <h1 id="hud-name" class="hud-name">Loading…</h1>
       <div id="hud-meta" class="hud-meta"></div>
+      <dl id="hud-specs" class="hud-specs" hidden></dl>
       <div class="hud-nav">
         <button id="btn-home-hud" class="btn-ghost btn-sm" type="button" title="Return to catalogue (Esc)"><svg class="ico"><use href="#i-home"/></svg><span>Catalogue</span></button>
         <div class="hud-group">
@@ -338,7 +339,18 @@
           </div>
 
           <div class="ctrl-group">
-            <h3 class="ctrl-label">Vehicle Information</h3>
+            <div class="ctrl-row-head">
+              <h3 class="ctrl-label">Specifications</h3>
+              <div class="units" role="radiogroup" aria-label="Units">
+                <button type="button" role="radio" data-units="metric" aria-checked="true" title="Metric units (U)">Metric</button>
+                <button type="button" role="radio" data-units="imperial" aria-checked="false" title="Imperial units (U)">Imperial</button>
+              </div>
+            </div>
+            <div id="spec-sheet" class="spec-sheet"></div>
+          </div>
+
+          <div class="ctrl-group">
+            <h3 class="ctrl-label">3D Asset</h3>
             <dl id="info" class="info"></dl>
           </div>
         </section>
@@ -409,6 +421,7 @@
           <li><span><kbd>H</kbd></span>Hide interface</li>
           <li><span><kbd>L</kbd></span>Favourite vehicle</li>
           <li><span><kbd>T</kbd></span>Toggle Light / Dark</li>
+          <li><span><kbd>U</kbd></span>Metric / Imperial units</li>
           <li><span><kbd>/</kbd></span>Search</li>
           <li><span><kbd>Esc</kbd></span>Close overlay / Catalogue</li>
         </ul>
@@ -438,6 +451,7 @@
 
 <script src="lib/three.bundle.js"></script>
 <script src="js/models.js"></script>
+<script src="js/specs.js"></script>
 <script src="js/thumbs.js"></script>
 <script src="js/app.js"></script>
 </body>

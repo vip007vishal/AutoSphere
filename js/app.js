@@ -884,17 +884,311 @@
     $('#regen-download').addEventListener('click', () => start(false));
   }
 
+  /* ---------------------------------------------------------
+   * Vehicle specifications (js/specs.js)
+   *   Published figures are shown as published. A value in another unit is a conversion and is
+   *   marked with "≈" and a tooltip. Missing figures read "Not officially published".
+   * ------------------------------------------------------- */
+  const SPECS = window.VEHICLE_SPECS || {};
+  const specOf = e => (e && SPECS[e.file]) || null;
+  const NP = 'Not officially published';
+  const NA = 'Not applicable';
+  let units = store.get('units', 'metric') === 'imperial' ? 'imperial' : 'metric';
+
+  const PS_KW = 0.73549875, HP_KW = 0.745699872, LBFT_NM = 1.3558179483, KM_MI = 1.609344, KG_LB = 2.2046226218;
+  const BASIS = {
+    'official':     ['Manufacturer figures', 'Figures as published by the manufacturer.'],
+    'base-model':   ['Base-model figures', 'This model is modified or fictional; the figures are the factory figures of the car it is based on.'],
+    'race':         ['Race specification', 'Race car: figures follow the series regulations or the team’s published data. Output may be set by Balance of Performance.'],
+    'claimed':      ['Manufacturer claim', 'Figures announced by the manufacturer that have not been independently verified.'],
+    'concept':      ['Concept', 'Concept or prototype: figures are the manufacturer’s targets or show-car data.'],
+    'unidentified': ['Variant not identified', 'Several engines or generations are possible for this model, so only the facts common to all of them are listed.'],
+    'fictional':    ['Design study', 'This is a design study, not a real vehicle, so it has no specifications.']
+  };
+  const isElectric = s => !!s && (s.powertrain === 'Electric' || s.powertrain === 'Fuel cell');
+  const nf = (n, d = 0) => Number(n).toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const qual = q => q ? q + ' ' : '';
+  const decimals = n => (String(n).split('.')[1] || '').length;
+
+  // Numeric accessors (also used for sorting). Missing data -> null, never zero.
+  const specNum = {
+    kw(s)     { if (!s) return null; if (s.power_kw != null) return s.power_kw; if (s.power_ps != null) return s.power_ps * PS_KW; if (s.power_hp != null) return s.power_hp * HP_KW; return null; },
+    nm(s)     { if (!s) return null; if (s.torque_nm != null) return s.torque_nm; if (s.torque_lbft != null) return s.torque_lbft * LBFT_NM; return null; },
+    top(s)    { return s && s.top_kmh != null ? s.top_kmh : null; },
+    accel(s)  { return s && s.zero_100 != null ? s.zero_100 : null; },
+    weight(s) { return s && s.weight_kg != null ? s.weight_kg : null; },
+    cc(s)     { return s && s.displacement_cc != null ? s.displacement_cc : null; }
+  };
+
+  // A display value: { v: '730', u: 'PS', q: '<', conv: false, src: 'published figure if converted' }
+  function powerVal(s) {
+    if (!s) return null;
+    const pub = { PS: s.power_ps, hp: s.power_hp, kW: s.power_kw };
+    const pref = units === 'imperial' ? 'hp' : 'PS';
+    if (pub[pref] != null) return { v: nf(pub[pref]), u: pref, q: s.power_q || '' };
+    if (units === 'metric' && pub.kW != null) return { v: nf(pub.kW), u: 'kW', q: s.power_q || '' };
+    const kw = specNum.kw(s);
+    if (kw == null) return null;
+    const from = ['PS', 'hp', 'kW'].find(k => pub[k] != null);
+    return { v: nf(pref === 'PS' ? kw / PS_KW : kw / HP_KW), u: pref, q: s.power_q || '', conv: true, src: `${nf(pub[from])} ${from}` };
+  }
+  function torqueVal(s) {
+    if (!s) return null;
+    const q = s.torque_q || '';
+    if (units === 'metric' && s.torque_nm != null) return { v: nf(s.torque_nm, decimals(s.torque_nm)), u: 'Nm', q };
+    if (units === 'imperial' && s.torque_lbft != null) return { v: nf(s.torque_lbft), u: 'lb-ft', q };
+    if (s.torque_nm != null) return { v: nf(s.torque_nm / LBFT_NM), u: 'lb-ft', q, conv: true, src: `${nf(s.torque_nm, decimals(s.torque_nm))} Nm` };
+    if (s.torque_lbft != null) return { v: nf(s.torque_lbft * LBFT_NM), u: 'Nm', q, conv: true, src: `${nf(s.torque_lbft)} lb-ft` };
+    return null;
+  }
+  // 0–100 km/h and 0–60 mph are different tests: never convert one into the other, only pick.
+  function accelVal(s) {
+    if (!s) return null;
+    const a = { n: s.zero_100, label: '0–100 km/h', q: s.zero_100_q || '' };
+    const b = { n: s.zero_60, label: '0–60 mph', q: '' };
+    const pick = units === 'imperial' ? (b.n != null ? b : a) : (a.n != null ? a : b);
+    return pick.n == null ? null : { v: nf(pick.n, Math.max(1, decimals(pick.n))), u: 's', q: pick.q, label: pick.label };
+  }
+  function topVal(s) {
+    if (!s || s.top_kmh == null) return null;
+    return units === 'imperial'
+      ? { v: nf(s.top_kmh / KM_MI), u: 'mph', q: s.top_q || '', conv: true, src: `${nf(s.top_kmh)} km/h` }
+      : { v: nf(s.top_kmh), u: 'km/h', q: s.top_q || '' };
+  }
+  const lenVal = mm => mm == null ? null : units === 'imperial' ? { v: nf(mm / 25.4, 1), u: 'in', conv: true, src: `${nf(mm)} mm` } : { v: nf(mm), u: 'mm' };
+  const massVal = kg => kg == null ? null : units === 'imperial' ? { v: nf(kg * KG_LB), u: 'lb', conv: true, src: `${nf(kg)} kg` } : { v: nf(kg), u: 'kg' };
+  const rangeVal = km => km == null ? null : units === 'imperial' ? { v: nf(km / KM_MI), u: 'mi', conv: true, src: `${nf(km)} km` } : { v: nf(km), u: 'km' };
+  const valText = o => o ? `${o.conv ? '≈' : ''}${qual(o.q)}${o.v} ${o.u}` : null;
+
+  // [label, text, value] pairs for cards (power · top speed) and the HUD strip (up to 4)
+  function specBrief(s, max = 2) {
+    if (!s || s.basis === 'fictional') return [];
+    const out = [];
+    const p = powerVal(s); if (p) out.push(['Power', valText(p), p]);
+    if (max > 2) {
+      const t = torqueVal(s); if (t) out.push(['Torque', valText(t), t]);
+      const a = accelVal(s); if (a) out.push([a.label, valText(a), a]);
+    }
+    const v = topVal(s); if (v) out.push(['Top speed', valText(v), v]);
+    return out.slice(0, max);
+  }
+
+  function mk(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function valNode(o, fallback = NP) {
+    const span = mk('span', o ? 'sv' : 'sv none');
+    if (!o) { span.textContent = fallback; return span; }
+    if (o.conv) { span.classList.add('conv'); span.title = `Converted from the published ${o.src}`; }
+    span.append(mk('b', null, `${o.conv ? '≈' : ''}${qual(o.q)}${o.v}`), mk('i', null, ' ' + o.u));
+    return span;
+  }
+  function specRows(title, rows) {
+    const sec = mk('section', 'spec-sec');
+    sec.appendChild(mk('h4', null, title));
+    const dl = mk('dl', 'spec-dl');
+    for (const [k, v] of rows) {
+      const dd = mk('dd');
+      if (v instanceof Node) dd.appendChild(v);
+      else if (v == null || v === '') { dd.textContent = NP; dd.className = 'none'; }
+      else if (v === NA) { dd.textContent = NA; dd.className = 'none'; }
+      else dd.textContent = v;
+      dl.append(mk('dt', null, k), dd);
+    }
+    sec.appendChild(dl);
+    return sec;
+  }
+  const wikiUrl = t => 'https://en.wikipedia.org/wiki/' + encodeURIComponent(t.replace(/ /g, '_'));
+
+  function renderSpecSheet() {
+    const host = $('#spec-sheet');
+    if (!host) return;
+    const e = state.entry, s = specOf(e);
+    if (!e) { host.replaceChildren(); return; }
+    const out = [];
+
+    // Identity
+    const id = mk('div', 'spec-id');
+    id.append(mk('small', 'spec-make', e.make), mk('b', 'spec-name', e.name));
+    const sub = [s && s.variant && s.variant !== e.name ? s.variant : null, e.year, CLASS_BY_ID[e.cls].label].filter(Boolean).join(' · ');
+    if (sub) id.appendChild(mk('span', 'spec-sub', sub));
+    if (s) {
+      const tags = mk('div', 'spec-tags');
+      if (s.basis && BASIS[s.basis]) { const b = mk('span', 'spec-badge b-' + s.basis, BASIS[s.basis][0]); b.title = BASIS[s.basis][1]; tags.appendChild(b); }
+      if (s.status) tags.appendChild(mk('span', 'spec-status', s.status));
+      id.appendChild(tags);
+    }
+    out.push(id);
+
+    if (!s) {
+      out.push(mk('p', 'spec-note', 'No specification record yet. Add one to js/specs.js under this model’s file name.'));
+      host.replaceChildren(...out); return;
+    }
+    if (s.basis === 'fictional') {
+      out.push(mk('p', 'spec-note', BASIS.fictional[1] + (s.note ? ' ' + s.note : '')));
+      host.replaceChildren(...out); return;
+    }
+
+    // Performance overview
+    const tile = (label, o, foot) => {
+      const t = mk('div', 'perf-tile' + (o ? '' : ' is-missing'));
+      t.append(mk('span', 'perf-label', label), valNode(o));
+      if (foot) t.appendChild(mk('span', 'perf-foot', foot));
+      return t;
+    };
+    const p = powerVal(s), acc = accelVal(s);
+    const pubPower = [['PS', s.power_ps], ['hp', s.power_hp], ['kW', s.power_kw]].filter(([, v]) => v != null).map(([u, v]) => `${qual(s.power_q)}${nf(v)} ${u}`);
+    const powerFoot = p && p.conv ? `Published: ${pubPower.join(' · ')}`
+      : [pubPower.filter(x => !x.endsWith(' ' + (p && p.u))).join(' · '), s.power_rpm ? `at ${nf(s.power_rpm)} rpm` : ''].filter(Boolean).join(' · ');
+    const perf = mk('div', 'spec-perf');
+    perf.append(
+      tile('Power', p, powerFoot),
+      tile('Torque', torqueVal(s), s.torque_rpm ? `at ${s.torque_rpm} rpm` : ''),
+      tile(acc ? acc.label : (units === 'imperial' ? '0–60 mph' : '0–100 km/h'), acc),
+      tile('Top speed', topVal(s), s.top_note || '')
+    );
+    out.push(perf);
+    if (s.power_note) out.push(mk('p', 'spec-note small', s.power_note));
+
+    // Powertrain
+    const elec = isElectric(s);
+    const pt = [
+      ['Powertrain', s.powertrain],
+      ['Engine', elec && !s.engine ? NA : s.engine],
+      ['Displacement', elec ? NA : (s.displacement_cc != null ? `${nf(s.displacement_cc)} cc (${nf(s.displacement_cc / 1000, 1)} L)` : null)],
+      ['Cylinders', elec ? NA : s.cylinders],
+      ['Aspiration', elec ? NA : s.aspiration]
+    ];
+    if (s.motors || elec) pt.push(['Electric motors', s.motors]);
+    pt.push(['Fuel / energy', s.fuel]);
+    if (s.battery_kwh != null || elec) pt.push(['Battery', s.battery_kwh != null ? `${nf(s.battery_kwh, decimals(s.battery_kwh))} kWh` : null]);
+    if (s.range_km != null || elec) {
+      const r = s.range_km != null ? valNode(rangeVal(s.range_km)) : null;
+      if (r && s.range_cycle) r.appendChild(mk('small', null, ' ' + s.range_cycle));
+      pt.push(['Range', r]);
+    }
+    out.push(specRows('Powertrain', pt));
+
+    // Transmission & chassis
+    const weight = s.weight_kg != null ? valNode(massVal(s.weight_kg)) : null;
+    if (weight && s.weight_type) weight.appendChild(mk('small', null, ' ' + s.weight_type));
+    const tc = [['Transmission', s.transmission], ['Drivetrain', s.drivetrain], ['Weight', weight]];
+    if (s.length_mm || s.width_mm || s.height_mm) {
+      tc.push(['Length', s.length_mm ? valNode(lenVal(s.length_mm)) : null],
+              ['Width', s.width_mm ? valNode(lenVal(s.width_mm)) : null],
+              ['Height', s.height_mm ? valNode(lenVal(s.height_mm)) : null]);
+    }
+    if (s.wheelbase_mm) tc.push(['Wheelbase', valNode(lenVal(s.wheelbase_mm))]);
+    out.push(specRows('Transmission & chassis', tc));
+
+    if (s.series || s.production) {
+      const r = [];
+      if (s.series) r.push(['Series', s.series]);
+      if (s.production) r.push(['Production', s.production]);
+      out.push(specRows(s.series ? 'Competition' : 'Production', r));
+    }
+    if (s.note) out.push(mk('p', 'spec-note', s.note));
+
+    // Sources
+    const src = mk('p', 'spec-src');
+    src.appendChild(document.createTextNode(`${BASIS[s.basis] ? BASIS[s.basis][1] + ' ' : ''}≈ marks a value converted from the published unit. `));
+    if (s.wiki) {
+      src.appendChild(document.createTextNode('Reference: '));
+      const a = mk('a', null, `Wikipedia — ${s.wiki}`);
+      a.href = wikiUrl(s.wiki); a.target = '_blank'; a.rel = 'noopener noreferrer';
+      src.appendChild(a);
+    }
+    out.push(src);
+    host.replaceChildren(...out);
+  }
+
+  function renderHudSpecs() {
+    const dl = $('#hud-specs');
+    if (!dl) return;
+    const items = specBrief(specOf(state.entry), 4);
+    dl.hidden = !items.length;
+    dl.replaceChildren(...items.map(([k, , o]) => {
+      const d = mk('div');
+      const dd = mk('dd'); dd.appendChild(valNode(o));
+      d.append(mk('dt', null, k), dd);
+      return d;
+    }));
+  }
+
+  function setUnits(u, announce = true) {
+    units = u === 'imperial' ? 'imperial' : 'metric';
+    store.set('units', units);
+    document.querySelectorAll('.units [data-units]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.units === units)));
+    renderSpecSheet();
+    renderHudSpecs();
+    onUnitsChange();
+    if (announce) toast(units === 'imperial' ? 'Imperial units' : 'Metric units');
+  }
+  let onUnitsChange = () => {};   // the catalogue hooks in here to refresh its card spec lines
+
+  // ?speccheck: lists vehicles whose key figures are missing, plus records that don't match a model.
+  function runSpecCheck() {
+    const KEY = [['power', s => specNum.kw(s) != null], ['torque', s => specNum.nm(s) != null], ['0–100/0–60', s => s.zero_100 != null || s.zero_60 != null],
+                 ['top speed', s => s.top_kmh != null], ['weight', s => s.weight_kg != null], ['transmission', s => !!s.transmission],
+                 ['drivetrain', s => !!s.drivetrain], ['reference', s => !!s.wiki]];
+    const rows = VEHICLES.map(v => {
+      const s = SPECS[v.file];
+      const r = { vehicle: `${v.make} ${v.name}`, file: v.file };
+      if (!s) return { ...r, basis: '— no record —', missing: 'everything' };
+      if (s.basis === 'fictional') return { ...r, basis: s.basis, missing: '' };
+      return { ...r, basis: s.basis || '?', missing: KEY.filter(([, f]) => !f(s)).map(([k]) => k).join(', ') };
+    });
+    const orphans = Object.keys(SPECS).filter(f => !VEHICLES.some(v => v.file === f));
+    const bad = [];
+    for (const [f, s] of Object.entries(SPECS)) {
+      if (!s.basis || !BASIS[s.basis]) bad.push(`${f}: unknown basis "${s.basis}"`);
+      for (const k of ['power_q', 'torque_q', 'zero_100_q', 'top_q']) if (s[k] && !['<', '>', '≥', '≤', '≈'].includes(s[k])) bad.push(`${f}: ${k}="${s[k]}"`);
+      if (s.power_ps != null && s.power_kw != null && Math.abs(s.power_ps * PS_KW - s.power_kw) / s.power_kw > 0.02) bad.push(`${f}: power_ps ${s.power_ps} and power_kw ${s.power_kw} disagree`);
+      if (s.power_hp != null && s.power_kw != null && Math.abs(s.power_hp * HP_KW - s.power_kw) / s.power_kw > 0.02) bad.push(`${f}: power_hp ${s.power_hp} and power_kw ${s.power_kw} disagree`);
+    }
+    const gaps = rows.filter(r => r.missing).length;
+    console.groupCollapsed(`[autosphere] spec check: ${gaps} of ${rows.length} vehicles have gaps, ${orphans.length} orphan records, ${bad.length} problems`);
+    console.table(rows);
+    if (orphans.length) console.warn('Spec records with no matching model:', orphans);
+    if (bad.length) console.warn('Problems:', bad);
+    console.groupEnd();
+
+    const box = mk('div', 'speccheck');
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Specification check');
+    const head = mk('header');
+    head.append(mk('b', null, 'Spec check'), mk('span', null, `${VEHICLES.length} models · ${Object.keys(SPECS).length} records · ${gaps} with gaps · ${orphans.length} orphans · ${bad.length} problems`));
+    const close = mk('button', 'btn-secondary btn-sm', 'Close'); close.type = 'button';
+    close.addEventListener('click', () => box.remove());
+    head.appendChild(close);
+    const table = mk('table');
+    const thead = mk('thead'); const hr = mk('tr');
+    ['Vehicle', 'Basis', 'Missing'].forEach(t => hr.appendChild(mk('th', null, t)));
+    thead.appendChild(hr);
+    const tb = mk('tbody');
+    for (const r of rows) {
+      const tr = mk('tr', r.missing ? '' : 'ok');
+      const a = mk('td'); a.append(mk('span', null, r.vehicle), mk('small', null, r.file));
+      tr.append(a, mk('td', null, r.basis), mk('td', null, r.missing || (r.basis === 'fictional' ? 'none expected' : '✓ complete')));
+      tb.appendChild(tr);
+    }
+    table.append(thead, tb);
+    box.appendChild(head);
+    if (orphans.length || bad.length) box.appendChild(mk('pre', null, [...orphans.map(o => 'orphan record: ' + o), ...bad].join('\n')));
+    const body = mk('div', 'sc-body'); body.appendChild(table);
+    box.appendChild(body);
+    document.body.appendChild(box);
+    return { rows, orphans, bad };
+  }
+
   function renderInfo() {
+    renderSpecSheet();
     const e = state.entry;
     const s = state.stats;
     const rows = [];
-    if (e) {
-      rows.push(['Manufacturer', e.make]);
-      rows.push(['Model', e.name]);
-      if (e.year) rows.push(['Year', String(e.year)]);
-      rows.push(['Category', CLASS_BY_ID[e.cls].label]);
-      rows.push(['Availability', isAvailable(e) ? '3D model ready' : 'Model file missing']);
-    }
+    if (e) rows.push(['Availability', isAvailable(e) ? '3D model ready' : 'Model file missing']);
     if (s) {
       rows.push(['Triangles', s.tris.toLocaleString()]);
       rows.push(['Meshes', s.meshes.toLocaleString()]);
@@ -903,6 +1197,7 @@
       if (s.animations) rows.push(['Animations', `${s.animations} (playing)`]);
       rows.push(['File size', `${mb(s.bytes)} MB`]);
     }
+    if (e) rows.push(['File', e.file]);
     const dl = $('#info');
     dl.replaceChildren(...rows.flatMap(([k, v]) => {
       const dt = document.createElement('dt'); dt.textContent = k;
@@ -1219,6 +1514,7 @@
     $('#hud-make').textContent = entry.make;
     $('#hud-name').textContent = entry.name;
     $('#hud-meta').textContent = [entry.year, CLASS_BY_ID[entry.cls].label].filter(Boolean).join('  ·  ');
+    renderHudSpecs();
     const shown = visibleVehicles();
     const idx = shown.findIndex(v => v.file === entry.file);
     $('#hud-index').textContent = idx >= 0 ? `${idx + 1} / ${shown.length}` : `– / ${shown.length}`;
@@ -1423,6 +1719,7 @@
     if (state.mode === 'home') {
       if (k === '/') { $('#home-search').focus(); e.preventDefault(); }
       else if (k === 't') toggleTheme();
+      else if (k === 'u') setUnits(units === 'metric' ? 'imperial' : 'metric');
       return;
     }
     if (k.startsWith('arrow') && e.target instanceof HTMLInputElement && e.target.type === 'range') return;
@@ -1436,6 +1733,7 @@
     else if (k === '?') toggleHelp();
     else if (k === 'l') { if (state.entry) toggleFav(state.entry.file); }
     else if (k === 't') toggleTheme();
+    else if (k === 'u') setUnits(units === 'metric' ? 'imperial' : 'metric');
     else if (k === 'arrowright') step(1);
     else if (k === 'arrowleft') step(-1);
     else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { setAutoRotate(!state.autoRotate); e.preventDefault(); }
@@ -1572,6 +1870,13 @@
     const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = CLASS_BY_ID[v.cls].label;
     meta.appendChild(tag);
     info.append(mk, nm, meta);
+    const brief = specBrief(specOf(v), 2);
+    if (brief.length) {
+      const sl = document.createElement('span'); sl.className = 'card-spec';
+      sl.textContent = brief.map(x => x[1]).join('  ·  ');
+      if (brief.some(x => x[2].conv)) sl.title = '≈ converted from the published figure';
+      info.appendChild(sl);
+    }
     b.append(box, info, favSpan(favs.has(v.file)));
     return b;
   }
@@ -1854,19 +2159,23 @@
     setEnv(state.env);
     renderInfo();
     refreshPaintUI();
+    document.querySelectorAll('.units [data-units]').forEach(b => b.addEventListener('click', () => setUnits(b.dataset.units)));
+    setUnits(units, false);
+    onUnitsChange = () => { home.dirty = true; if (state.mode === 'home') renderHome(); };
 
     state.entry = lastViewed();                   // what "Free roam" opens, and the ring on the home grid
     hideLoader();
     requestAnimationFrame(frame);
     if (REGEN) { if (!location.hash || location.hash === '#home') location.hash = '#free'; initRegen(); }
     route();                                      // no hash -> home page; #<vehicle> -> straight into the viewer
+    if (/[?&]speccheck\b/.test(location.search)) runSpecCheck();
   }
 
   // Small surface for debugging / automated checks.
   window.__showroom = {
     THREE, renderer, scene, camera, controls, state, VEHICLES, home,
     load: file => { if (state.mode !== 'viewer') { state.mode = 'viewer'; document.body.classList.replace('mode-home', 'mode-viewer'); resize(); } return loadVehicle(VEHICLES.find(v => v.file === file)); },
-    go, route, setEnv, setView, applyPaint, resetPaint, captureThumb, renderThumb, regenOne, thumbStem, thumbsManifest,
+    go, route, setEnv, setView, setUnits, runSpecCheck, SPECS, specNum, applyPaint, resetPaint, captureThumb, renderThumb, regenOne, thumbStem, thumbsManifest,
     memory: () => ({ ...renderer.info.memory })
   };
   window.__autosphere = window.__showroom;
