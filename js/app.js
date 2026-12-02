@@ -1295,6 +1295,12 @@
     // --- camera ------------------------------------------------------------------
     updateLimits();
     setView('three', false);
+    if (!REGEN && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      camera.position.sub(controls.target).multiplyScalar(1.14).add(controls.target);   // start a little further out…
+      controls.update();
+      setView('three');                                                                  // …and ease in
+      tween.ms = 750;
+    }
     renderer.render(scene, camera);
     if (!state.thumbs[entry.file] && !REGEN) captureThumb(entry);
     invalidate();
@@ -1899,7 +1905,11 @@
     const r = 0.5 * Math.hypot(s.x, s.y * 0.8, s.z);
     const vf = rad(camera.fov);
     const hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
-    return (r / Math.sin(Math.min(vf, hf) / 2)) * 0.96;
+    // Tall-for-their-length vehicles (motorcycles, quads) fill the frame vertically and run into the HUD:
+    // give them proportionally more room. Cars and trucks (height < 40% of length) are unchanged.
+    const tall = s.y / Math.max(s.z, 1e-3);
+    const room = tall > 0.4 ? 1 + (tall - 0.4) * 1.6 : 1;
+    return (r / Math.sin(Math.min(vf, hf) / 2)) * 0.96 * room;
   }
 
   function updateLimits() {
@@ -2031,12 +2041,31 @@
   const isAvailable = v => !state.localFiles || state.localFiles.has(v.file.toLowerCase());
 
   // Shared by the sidebar and the home page: class / favourites filter + text search.
+  // Search ignores accents ("citroen" finds Citroën), knows category words ("bike", "suv", "race"),
+  // and also looks at the variant, engine and powertrain of the published specification ("v12", "hybrid").
+  const fold = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const CLASS_WORDS = {
+    hypercar: 'hyper', supercar: 'super exotic', sports: 'sport gt coupe', racing: 'race racing track motorsport lmp gt3 dtm',
+    muscle: 'american pony', tuner: 'tuned jdm widebody modified', classic: 'vintage retro old', luxury: 'limousine grand tourer',
+    compact: 'hatch small city', truck: 'suv pickup offroad off-road 4x4', bike: 'motorbike motorcycle bike superbike', concept: 'prototype show'
+  };
+  const hayCache = new Map();
+  function searchHay(v) {
+    let h = hayCache.get(v.file);
+    if (!h) {
+      const s = specOf(v) || {};
+      h = fold([v.make, v.name, v.year || '', CLASS_BY_ID[v.cls].label, v.cls, CLASS_WORDS[v.cls] || '',
+        v.file.replace(/\.glb$/i, '').replace(/[_-]+/g, ' '), s.variant || '', s.engine || '', s.powertrain || '', s.fuel || '', s.cylinders || '', s.drivetrain || ''].join(' '));
+      hayCache.set(v.file, h);
+    }
+    return h;
+  }
   function matches(v, filter, query) {
     if (filter === 'fav') { if (!favs.has(v.file)) return false; }
     else if (filter !== 'all' && v.cls !== filter) return false;
-    const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const tokens = fold(query).split(/\s+/).filter(Boolean);
     if (!tokens.length) return true;
-    const hay = `${v.make} ${v.name} ${v.year || ''} ${CLASS_BY_ID[v.cls].label}`.toLowerCase();
+    const hay = searchHay(v);
     return tokens.every(t => hay.includes(t));
   }
   function visibleVehicles() { return VEHICLES.filter(v => matches(v, state.filter, state.query)); }
@@ -2780,6 +2809,9 @@
       $('#feature-make').textContent = v.make;
       $('#feature-name').textContent = v.name;
       $('#feature-meta').textContent = [v.year, CLASS_BY_ID[v.cls].label].filter(Boolean).join('  ·  ');
+      const fs = $('#feature-specs'), sp = specOf(v), hi = specBrief(sp, 4).filter(x => x[0] !== 'Torque').slice(0, 3);
+      fs.replaceChildren(...hi.map(([k, , o]) => { const d = mk('span', 'fspec'); d.append(mk('small', null, k), valNode(o)); return d; }));
+      fs.hidden = !hi.length;
       $('#feature-dots').querySelectorAll('button').forEach((b, k) => { b.classList.toggle('on', k === i); b.setAttribute('aria-selected', String(k === i)); });
       featureEl.classList.remove('swap');
     };

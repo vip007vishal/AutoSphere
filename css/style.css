@@ -1951,6 +1951,13 @@ body.light-env .hud-specs dt { color: #858A90; }
 body.light-env .hud-specs .sv b { color: #191B1D; }
 body.light-env .hud-specs .sv i { color: #60646A; }
 
+/* Featured hero: published highlights */
+.feature-specs { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; }
+.fspec { display: grid; gap: 1px; }
+.fspec small { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.fspec .sv b { font-family: var(--font-mono); font-size: 15px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.fspec .sv i { font-style: normal; font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
+
 /* Card spec line */
 .card-spec {
   font-family: var(--font-mono);
