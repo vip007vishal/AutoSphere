@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>MOTORATLAS — Every Car. Every Detail. Every Dimension.</title>
-  <meta name="description" content="MotorAtlas is a digital automotive library where users can discover vehicles and inspect detailed 3D models.">
+  <title>AUTOSPHERE — An immersive automotive collection</title>
+  <meta name="description" content="AUTOSPHERE is an immersive automotive collection: browse 185 vehicles, read their specifications and inspect every one as an interactive 3D model. Every Machine. Every Era. Every Detail.">
   <meta name="theme-color" content="#F5F5F2">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23191B1D' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 15.5V13l2-4.2A2 2 0 0 1 6.8 7.6h10.4a2 2 0 0 1 1.8 1.2L21 13v2.5M3 15.5h18M3 15.5v2h3v-2m12 0v2h3v-2'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23191B1D' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='16' cy='16' r='13'/%3E%3Cpath d='M5.6 19.4c0-1.2.8-2 2-2.3l3.3-.8 3.2-2.5c.6-.4 1.3-.7 2-.7h3.5c.9 0 1.8.4 2.4 1.1l1.9 2.1 3 .6c1.1.2 1.8 1.1 1.8 2.1v.4Z'/%3E%3Ccircle cx='10.6' cy='19.6' r='1.6'/%3E%3Ccircle cx='21.4' cy='19.6' r='1.6'/%3E%3C/svg%3E">
   <!-- Prevent theme flash before first paint -->
   <script>
     try {
@@ -24,6 +24,7 @@
 <!-- Shared monochrome outline SVG icons -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
+    <symbol id="i-logo" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" stroke-width="1.2"/><path d="M5.6 19.4c0-1.2.8-2 2-2.3l3.3-.8 3.2-2.5c.6-.4 1.3-.7 2-.7h3.5c.9 0 1.8.4 2.4 1.1l1.9 2.1 3 .6c1.1.2 1.8 1.1 1.8 2.1v.4Z"/><circle cx="10.6" cy="19.6" r="1.6"/><circle cx="21.4" cy="19.6" r="1.6"/></symbol>
     <symbol id="i-car" viewBox="0 0 24 24"><path d="M3 15.5V13l2-4.2A2 2 0 0 1 6.8 7.6h10.4a2 2 0 0 1 1.8 1.2L21 13v2.5M3 15.5h18M3 15.5v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
     <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1Z"/></symbol>
@@ -50,12 +51,12 @@
   </defs>
 </svg>
 
-<!-- ===================== HOME: MOTORATLAS CATALOGUE ===================== -->
+<!-- ===================== HOME: AUTOSPHERE CATALOGUE ===================== -->
 <div id="home" class="home">
   <header class="home-top">
-    <a class="brand" href="#home" aria-label="MotorAtlas home">
-      <span class="brand-mark" aria-hidden="true"><svg class="ico"><use href="#i-car"/></svg></span>
-      <span class="brand-word">MOTORATLAS</span>
+    <a class="brand" href="#home" aria-label="AUTOSPHERE home">
+      <span class="brand-mark" aria-hidden="true"><svg class="ico logo"><use href="#i-logo"/></svg></span>
+      <span class="brand-word"><b>AUTO</b>SPHERE</span>
     </a>
 
     <nav class="home-nav" aria-label="Primary">
@@ -94,9 +95,9 @@
 
   <section class="hero" aria-labelledby="hero-heading">
     <div class="hero-copy">
-      <p class="eyebrow">THE AUTOMOTIVE COLLECTION</p>
+      <p class="eyebrow">AUTOSPHERE · An immersive automotive collection</p>
       <h1 id="hero-heading">Explore the world of automobiles.</h1>
-      <p class="lead">Discover iconic vehicles, examine their proportions and inspect every detail through interactive 3D models. Every Car. Every Detail. Every Dimension.</p>
+      <p class="lead">An international archive of hypercars, race cars, classics, trucks and motorcycles — each one documented with its specifications and open for inspection in interactive 3D. Every Machine. Every Era. Every Detail.</p>
       <div class="hero-actions">
         <button id="hero-go" class="btn-primary" type="button">
           <span>Explore Collection</span>
@@ -132,6 +133,7 @@
             <span id="feature-make" class="feature-make"></span>
             <strong id="feature-name" class="feature-name"></strong>
             <span id="feature-meta" class="feature-meta"></span>
+            <span id="feature-specs" class="feature-specs" hidden></span>
           </span>
           <span class="feature-cta">
             <span>View in 3D</span>
@@ -152,18 +154,23 @@
   </div>
 
   <div id="home-toolbar" class="home-toolbar">
-    <div id="home-chips" class="chips" role="tablist" aria-label="Filter by category"></div>
+    <nav class="cindex" aria-labelledby="home-cindex-label">
+      <div class="cindex-head">
+        <span id="home-cindex-label" class="cindex-label">Browse collection</span>
+        <button id="home-dir" class="cindex-dir" type="button" aria-expanded="false" aria-controls="home-chips"><span>Directory</span><svg class="ico"><use href="#i-chev-r"/></svg></button>
+      </div>
+      <div id="home-chips" class="chips" role="tablist" aria-labelledby="home-cindex-label" data-controls="home-grid"></div>
+    </nav>
     <div class="toolbar-meta">
       <button id="home-clear-filters" class="btn-link" type="button" hidden>Clear filters</button>
-      <label class="select" title="Sort vehicles">
-        <span class="select-label">Sort</span>
-        <select id="home-sort" aria-label="Sort vehicles">
-          <option value="class">By class</option>
-          <option value="new">Newest first</option>
-          <option value="old">Oldest first</option>
-          <option value="az">Make A–Z</option>
-        </select>
-      </label>
+      <div class="sortbox">
+        <button id="home-sort" class="select sort-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="sort-menu">
+          <span class="select-label">Sort</span>
+          <span id="sort-current" class="sort-current">Collection</span>
+          <svg class="ico"><use href="#i-chev-r"/></svg>
+        </button>
+        <div id="sort-menu" class="sort-menu" role="listbox" aria-label="Sort vehicles" hidden></div>
+      </div>
       <span id="home-count" class="count-label"></span>
     </div>
   </div>
@@ -176,7 +183,7 @@
   </div>
 
   <footer class="home-foot">
-    <span class="foot-brand">MOTORATLAS · Every Car. Every Detail. Every Dimension.</span>
+    <span class="foot-brand"><b>AUTO</b>SPHERE · Every Machine. Every Era. Every Detail.</span>
     <span class="muted">Drag to orbit · Scroll to zoom · Press <kbd>/</kbd> to search</span>
   </footer>
 </div>
@@ -188,9 +195,9 @@
     <header class="side-head">
       <div class="side-brand-row">
         <button id="btn-home" class="brand-btn" type="button" title="Return to catalogue (Esc)">
-          <span class="brand-mark" aria-hidden="true"><svg class="ico"><use href="#i-car"/></svg></span>
+          <span class="brand-mark" aria-hidden="true"><svg class="ico logo"><use href="#i-logo"/></svg></span>
           <span class="brand-stack">
-            <b class="brand-title">MOTORATLAS</b>
+            <span class="brand-title"><b>AUTO</b>SPHERE</span>
             <small>Collection Library</small>
           </span>
         </button>
@@ -204,7 +211,13 @@
         <button id="search-clear" class="search-clear" type="button" aria-label="Clear search" hidden><svg class="ico"><use href="#i-close"/></svg></button>
         <kbd>/</kbd>
       </label>
-      <div id="chips" class="chips" role="tablist" aria-label="Filter by category"></div>
+      <nav class="cindex side-cindex" aria-labelledby="side-cindex-label">
+        <div class="cindex-head">
+          <span id="side-cindex-label" class="cindex-label">Browse collection</span>
+          <button id="side-dir" class="cindex-dir" type="button" aria-expanded="false" aria-controls="chips"><span>Directory</span><svg class="ico"><use href="#i-chev-r"/></svg></button>
+        </div>
+        <div id="chips" class="chips" role="tablist" aria-labelledby="side-cindex-label" data-controls="list"></div>
+      </nav>
     </header>
 
     <ul id="list" class="list"></ul>
@@ -229,6 +242,8 @@
       </div>
       <h1 id="hud-name" class="hud-name">Loading…</h1>
       <div id="hud-meta" class="hud-meta"></div>
+      <dl id="hud-specs" class="hud-specs" hidden></dl>
+      <p id="hud-basis" class="hud-basis" hidden></p>
       <div class="hud-nav">
         <button id="btn-home-hud" class="btn-ghost btn-sm" type="button" title="Return to catalogue (Esc)"><svg class="ico"><use href="#i-home"/></svg><span>Catalogue</span></button>
         <div class="hud-group">
@@ -275,8 +290,27 @@
         <!-- STUDIO TAB -->
         <section class="panel-section active" data-section="studio">
           <div class="ctrl-group">
-            <h3 class="ctrl-label">Environment</h3>
-            <div id="env-grid" class="env-grid" role="radiogroup" aria-label="3D Studio Environment"></div>
+            <div class="ctrl-row-head">
+              <h3 class="ctrl-label" id="env-heading">Environment</h3>
+              <div class="env-nav">
+                <span id="env-name" class="env-name" aria-live="polite"></span>
+                <button id="env-prev" class="icon-btn btn-xs" type="button" aria-label="Scroll environments left" tabindex="-1"><svg class="ico"><use href="#i-chev-l"/></svg></button>
+                <button id="env-next" class="icon-btn btn-xs" type="button" aria-label="Scroll environments right" tabindex="-1"><svg class="ico"><use href="#i-chev-r"/></svg></button>
+              </div>
+            </div>
+            <div id="env-grid" class="env-strip" role="radiogroup" aria-labelledby="env-heading"></div>
+            <p class="hint-sm"><kbd>E</kbd> / <kbd>Shift</kbd>+<kbd>E</kbd> cycles environments</p>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-row-head">
+              <label for="light-rot" class="ctrl-label">Light direction</label>
+              <div class="ctrl-val-wrap">
+                <output id="light-rot-out" for="light-rot">0°</output>
+                <button id="light-rot-reset" class="btn-link" type="button" title="Reset light direction">Reset</button>
+              </div>
+            </div>
+            <input id="light-rot" type="range" min="0" max="355" step="5" value="0">
           </div>
 
           <div class="ctrl-group">
@@ -290,6 +324,35 @@
             <input id="exposure" type="range" min="0.4" max="2" step="0.05" value="1">
           </div>
 
+          <div class="ctrl-group" id="camera-group">
+            <div class="ctrl-row-head">
+              <h3 class="ctrl-label" id="orbit-heading">Camera orbit</h3>
+              <span class="hint-sm"><kbd>[</kbd> <kbd>]</kbd> <kbd>0</kbd></span>
+            </div>
+            <div class="orbit-row" role="group" aria-labelledby="orbit-heading">
+              <button type="button" class="btn-secondary btn-sm" data-orbit="-90" aria-label="Orbit camera left 90 degrees"><svg class="ico flip-x"><use href="#i-rotate"/></svg>90°</button>
+              <button type="button" class="btn-secondary btn-sm" data-orbit="90" aria-label="Orbit camera right 90 degrees"><svg class="ico"><use href="#i-rotate"/></svg>90°</button>
+              <button type="button" class="btn-secondary btn-sm" data-orbit="180" aria-label="Orbit camera 180 degrees">180°</button>
+            </div>
+            <div class="ctrl-row-head">
+              <label for="fov" class="ctrl-label">Lens (field of view)</label>
+              <div class="ctrl-val-wrap">
+                <output id="fov-out" for="fov">32°</output>
+                <button id="fov-reset" class="btn-link" type="button" title="Reset lens to 32°">Reset</button>
+              </div>
+            </div>
+            <input id="fov" type="range" min="20" max="60" step="1" value="32">
+            <p class="hint-sm">Narrow = telephoto, flatter perspective. Wide = closer and more dramatic. The car keeps its size in frame.</p>
+            <div class="ctrl-row-head">
+              <label for="spin" class="ctrl-label">Auto-rotate speed</label>
+              <div class="ctrl-val-wrap">
+                <output id="spin-out" for="spin">1.4</output>
+                <button id="spin-reset" class="btn-link" type="button" title="Reset speed to 1.4">Reset</button>
+              </div>
+            </div>
+            <input id="spin" type="range" min="0.3" max="4" step="0.1" value="1.4">
+          </div>
+
           <div class="ctrl-group">
             <label class="row check">
               <span class="check-copy">
@@ -297,6 +360,14 @@
                 <small class="check-desc">Ground plane and contact shadow</small>
               </span>
               <input id="chk-floor" type="checkbox" checked>
+              <i class="switch" aria-hidden="true"></i>
+            </label>
+            <label class="row check">
+              <span class="check-copy">
+                <span class="check-title">Floor reflections</span>
+                <small class="check-desc" id="reflect-desc">Mirror-like reflection on the floor</small>
+              </span>
+              <input id="chk-reflect" type="checkbox" checked>
               <i class="switch" aria-hidden="true"></i>
             </label>
           </div>
@@ -337,7 +408,18 @@
           </div>
 
           <div class="ctrl-group">
-            <h3 class="ctrl-label">Vehicle Information</h3>
+            <div class="ctrl-row-head">
+              <h3 class="ctrl-label">Specifications</h3>
+              <div class="units" role="radiogroup" aria-label="Units">
+                <button type="button" role="radio" data-units="metric" aria-checked="true" title="Metric units (U)">Metric</button>
+                <button type="button" role="radio" data-units="imperial" aria-checked="false" title="Imperial units (U)">Imperial</button>
+              </div>
+            </div>
+            <div id="spec-sheet" class="spec-sheet"></div>
+          </div>
+
+          <div class="ctrl-group">
+            <h3 class="ctrl-label">3D Asset</h3>
             <dl id="info" class="info"></dl>
           </div>
         </section>
@@ -346,12 +428,19 @@
 
     <!-- Camera presets -->
     <nav id="views" class="views" aria-label="Camera views">
-      <button type="button" data-view="three" class="active">3/4</button>
-      <button type="button" data-view="front">Front</button>
-      <button type="button" data-view="rear">Rear</button>
-      <button type="button" data-view="side">Side</button>
-      <button type="button" data-view="top">Top</button>
-      <button type="button" data-view="wheel">Wheel</button>
+      <button type="button" data-view="three" class="active" title="Front 3/4 (1)"><kbd class="vk">1</kbd>3/4</button>
+      <button type="button" data-view="front" title="Front (2)"><kbd class="vk">2</kbd>Front</button>
+      <button type="button" data-view="rear" title="Rear (3)"><kbd class="vk">3</kbd>Rear</button>
+      <button type="button" data-view="side" title="Side (4)"><kbd class="vk">4</kbd>Side</button>
+      <button type="button" data-view="top" title="Top (5)"><kbd class="vk">5</kbd>Top</button>
+      <button type="button" data-view="wheel" title="Wheel (6)"><kbd class="vk">6</kbd>Wheel</button>
+      <button type="button" data-view="rear34" title="Rear 3/4 (7)"><kbd class="vk">7</kbd>Rear 3/4</button>
+      <button type="button" data-view="low" title="Low front (8)"><kbd class="vk">8</kbd>Low</button>
+      <button type="button" data-view="aerial" title="High 3/4 (9)"><kbd class="vk">9</kbd>High</button>
+      <span class="views-sep" aria-hidden="true"></span>
+      <button type="button" class="orbit-btn" data-orbit="-90" title="Orbit left 90° ( [ )" aria-label="Orbit camera left 90 degrees"><svg class="ico flip-x"><use href="#i-rotate"/></svg>90°</button>
+      <button type="button" class="orbit-btn" data-orbit="90" title="Orbit right 90° ( ] )" aria-label="Orbit camera right 90 degrees"><svg class="ico"><use href="#i-rotate"/></svg>90°</button>
+      <button type="button" class="orbit-btn" data-orbit="180" title="Orbit to the opposite side, 180° ( 0 )" aria-label="Orbit camera 180 degrees"><kbd class="vk">0</kbd>180°</button>
     </nav>
     <p class="hint">Drag to orbit · Scroll to zoom · Right-drag to pan · <kbd>?</kbd> shortcuts</p>
 
@@ -398,7 +487,9 @@
         </header>
         <ul class="keys">
           <li><span><kbd>←</kbd><kbd>→</kbd></span>Previous / next vehicle</li>
-          <li><span><kbd>1</kbd>–<kbd>6</kbd></span>Camera presets</li>
+          <li><span><kbd>1</kbd>–<kbd>9</kbd></span>Camera angles (3/4, front, rear, side, top, wheel, rear 3/4, low, high)</li>
+          <li><span><kbd>[</kbd> <kbd>]</kbd></span>Orbit camera 90° left / right</li>
+          <li><span><kbd>0</kbd></span>Orbit camera 180° to the other side</li>
           <li><span><kbd>Space</kbd></span>Auto-rotate</li>
           <li><span><kbd>W</kbd></span>Wireframe</li>
           <li><span><kbd>S</kbd></span>Save screenshot</li>
@@ -408,10 +499,27 @@
           <li><span><kbd>H</kbd></span>Hide interface</li>
           <li><span><kbd>L</kbd></span>Favourite vehicle</li>
           <li><span><kbd>T</kbd></span>Toggle Light / Dark</li>
+          <li><span><kbd>U</kbd></span>Metric / Imperial units</li>
+          <li><span><kbd>E</kbd> <kbd>⇧E</kbd></span>Next / previous environment</li>
           <li><span><kbd>/</kbd></span>Search</li>
           <li><span><kbd>Esc</kbd></span>Close overlay / Catalogue</li>
         </ul>
       </div>
+    </div>
+
+    <!-- Thumbnail studio (index.html?regen) -->
+    <div id="regen" class="regen" hidden>
+      <h2>Thumbnail studio</h2>
+      <p>Re-renders every vehicle as a transparent 1024×640 cut-out with balanced padding. Choose the
+         <b>project folder</b> (the one containing index.html): images are written to <code>thumbs/</code> and the
+         manifest to <code>js/thumbs.js</code>.</p>
+      <div class="regen-actions">
+        <button id="regen-folder" class="btn-primary btn-sm" type="button">Choose project folder &amp; start</button>
+        <button id="regen-download" class="btn-secondary btn-sm" type="button">Download thumbs.js instead</button>
+      </div>
+      <div class="bar"><i id="regen-bar"></i></div>
+      <p id="regen-status" class="muted small">Idle</p>
+      <pre id="regen-log" class="regen-log"></pre>
     </div>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -422,6 +530,7 @@
 
 <script src="lib/three.bundle.js"></script>
 <script src="js/models.js"></script>
+<script src="js/specs.js"></script>
 <script src="js/thumbs.js"></script>
 <script src="js/app.js"></script>
 </body>
