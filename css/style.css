@@ -308,6 +308,12 @@ button:disabled {
   flex: none;
 }
 .brand-mark .ico { width: 17px; height: 17px; }
+.brand-mark .logo {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+}
 .brand-word,
 .brand-title {
   font-size: 14.5px;
