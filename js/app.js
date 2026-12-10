@@ -1023,6 +1023,7 @@
   }
 
   const gltfLoader = new THREE.GLTFLoader();
+  gltfLoader.setMeshoptDecoder(MeshoptDecoder);
   gltfLoader.register(parser => new SpecGlossPlugin(parser));
   let loadToken = 0;
   let abortCtl = null;
