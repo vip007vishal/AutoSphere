@@ -141,7 +141,6 @@ window.THUMBS = {
   "2024_aston_martin_db12.glb": "thumbs/2024_aston_martin_db12.webp",
   "2024_bmw_x3_m40i.glb": "thumbs/2024_bmw_x3_m40i.webp",
   "2024_byd_yangwang_u9.glb": "thumbs/2024_byd_yangwang_u9.webp",
-  "2024_ford_f-150_raptor_r (1).glb": "thumbs/2024_ford_f-150_raptor_r_1.webp",
   "2024_ford_f-150_raptor_r.glb": "thumbs/2024_ford_f-150_raptor_r.webp",
   "2024_ford_shelby_super_snake_s650.glb": "thumbs/2024_ford_shelby_super_snake_s650.webp",
   "2024_gmc_hummer_ev_suv.glb": "thumbs/2024_gmc_hummer_ev_suv.webp",

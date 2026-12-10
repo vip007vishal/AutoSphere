@@ -854,11 +854,6 @@ window.VEHICLE_SPECS = {
     powertrain: 'ICE', engine: '5.2 L supercharged V8', displacement_cc: 5163, cylinders: 'V8', aspiration: 'Supercharged', fuel: 'Petrol',
     power_hp: 720, torque_lbft: 640, transmission: '10-speed automatic', gears: 10, drivetrain: '4WD', wiki: 'Ford F-150 Raptor'
   },
-  '2024_ford_f-150_raptor_r (1).glb': {
-    variant: 'F-150 Raptor R (2024) — second colourway', status: 'Production', basis: 'official',
-    powertrain: 'ICE', engine: '5.2 L supercharged V8', displacement_cc: 5163, cylinders: 'V8', aspiration: 'Supercharged', fuel: 'Petrol',
-    power_hp: 720, torque_lbft: 640, transmission: '10-speed automatic', gears: 10, drivetrain: '4WD', wiki: 'Ford F-150 Raptor'
-  },
   '2024_gmc_sierra_1500_at4x.glb': {
     variant: 'Sierra 1500 AT4X (2024)', status: 'Production', basis: 'official',
     powertrain: 'ICE', engine: '6.2 L V8 (L87)', displacement_cc: 6162, cylinders: 'V8', aspiration: 'Naturally aspirated', fuel: 'Petrol',

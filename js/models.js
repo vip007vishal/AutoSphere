@@ -200,7 +200,6 @@ window.VEHICLES = [
   { file: '2024_alfa_romeo_33_stradale_ice.glb', make: 'Alfa Romeo', name: '33 Stradale (Ice)', year: 2024, cls: 'supercar' },
   { file: '2024_aston_martin_db12.glb', make: 'Aston Martin', name: 'DB12', year: 2024, cls: 'sports', len: 4.7 },
   { file: '2024_bmw_x3_m40i.glb', make: 'BMW', name: 'X3 M40i', year: 2024, cls: 'truck', len: 4.7, paint: ['X3MI_1347060001_015'] },
-  { file: '2024_ford_f-150_raptor_r (1).glb', make: 'Ford', name: 'F-150 Raptor R (Colourway 2)', year: 2024, cls: 'truck' },
   { file: '2024_gmc_hummer_ev_suv.glb', make: 'GMC', name: 'Hummer EV SUV', year: 2024, cls: 'truck', len: 5.0 },
   { file: '2024_peugeot_9x8_hybrid_hypercar_lmh.glb', make: 'Peugeot', name: '9X8 Hybrid Hypercar (LMH)', year: 2024, cls: 'racing' },
   { file: '2024_toyota_land_cruiser_250_first_edition.glb', make: 'Toyota', name: 'Land Cruiser 250 First Edition', year: 2024, cls: 'truck', len: 4.9 },
